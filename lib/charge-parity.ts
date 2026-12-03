@@ -27,8 +27,9 @@ export interface ApprovedHead {
 
 export interface ApprovedHeads {
   front: ApprovedHead;
-  left: ApprovedHead;
-  right: ApprovedHead;
+  /** Absent files stay null. A missing side is not a copy of the front. */
+  left: ApprovedHead | null;
+  right: ApprovedHead | null;
 }
 
 const EMPTY_CANVAS = { w: 800, h: 1000 };
@@ -66,13 +67,13 @@ export function emptyChargeView(): CharacterView {
 }
 
 /**
- * The charge the page shows. Approved heads replace the stored puppet.
- * Without those files the views stay empty, which the stage draws as pending.
+ * The charge the page shows. An approved front head replaces the stored puppet.
+ * A missing side stays an empty view. The front plate is not copied into it.
  */
 export function chargeCharacterRig(character: LibraryCharacter, approved: ApprovedHeads | null, sceneryUrl: string | null): Character {
   const front = approved ? headView(approved.front.url, approved.front.canvas, sceneryUrl) : emptyChargeView();
-  const left = approved ? headView(approved.left.url, approved.left.canvas, sceneryUrl) : emptyChargeView();
-  const right = approved ? headView(approved.right.url, approved.right.canvas, sceneryUrl) : emptyChargeView();
+  const left = approved?.left ? headView(approved.left.url, approved.left.canvas, sceneryUrl) : emptyChargeView();
+  const right = approved?.right ? headView(approved.right.url, approved.right.canvas, sceneryUrl) : emptyChargeView();
   return {
     id: character.id,
     name: character.name,
@@ -111,18 +112,54 @@ export function presentPairMember(character: LibraryCharacter, approved: Approve
   if (!approved) {
     return sceneryUrl ? { ...clean, layers: [...clean.layers, { name: "scenery", url: sceneryUrl }] } : clean;
   }
+  const views: LibraryCharacter["views"] = { front: approved.front.url };
+  if (approved.left) views.three_quarter_left = approved.left.url;
+  if (approved.right) views.three_quarter_right = approved.right.url;
   return {
     ...clean,
-    views: {
-      front: approved.front.url,
-      three_quarter_left: approved.left.url,
-      three_quarter_right: approved.right.url,
-    },
+    views,
     layers: [
       { name: "head", url: approved.front.url },
       ...(sceneryUrl ? [{ name: "scenery", url: sceneryUrl }] : []),
     ],
   };
+}
+
+export type FacePreview =
+  | { kind: "stage"; view: CharacterView }
+  | { kind: "image"; url: string }
+  | { kind: "pending" }
+  | { kind: "empty" };
+
+/**
+ * The library card. A front head or a non-painted front file is the picture.
+ * The word Pending is the state when that front is absent, not a replacement for it.
+ */
+export function facePreview(
+  character: Pick<LibraryCharacter, "name" | "views">,
+  rigFront: CharacterView | null | undefined,
+): FacePreview {
+  if (rigFront && rigFront.layers.some((layer) => layer.name === "head" || layer.name === "torso")) {
+    return { kind: "stage", view: rigFront };
+  }
+  const url = flatViewUrl(character, "front");
+  if (url) return { kind: "image", url };
+  if (isChargeName(character.name)) return { kind: "pending" };
+  return { kind: "empty" };
+}
+
+/** Flat file for one slot. A charge never shows the painted plate, and never repeats the front as another view. */
+export function flatViewUrl(
+  character: Pick<LibraryCharacter, "name" | "views">,
+  slot: "front" | "three_quarter_left" | "three_quarter_right" | "profile",
+): string | undefined {
+  const views = character.views;
+  const url = slot === "three_quarter_left" ? views.three_quarter_left ?? views.three_quarter : views[slot];
+  if (!url) return undefined;
+  if (!isChargeName(character.name)) return url;
+  if (paintedChargeUrl(url)) return undefined;
+  if (slot !== "front" && url === views.front) return undefined;
+  return url;
 }
 
 export function withSharedScenery(rig: Character, sceneryUrl: string | null): Character {

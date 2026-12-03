@@ -9,7 +9,7 @@ import { useI18n } from "@/components/locale";
 import { apiErrorMessage, fill, statusLabel, type MessageKey } from "@/lib/i18n";
 import { sceneryPreference, type PlateKind } from "@/lib/avatar-source";
 import type { CharacterView } from "@/lib/contract";
-import { isChargeName } from "@/lib/charge-parity";
+import { facePreview } from "@/lib/charge-parity";
 import { pairPlates, replaceSharedScenery, sceneryChoice, sharedBackground } from "@/lib/library-pair";
 import { Loader2 } from "lucide-react";
 import type { LibraryCharacter, PublicUser } from "@/lib/accounts/types";
@@ -280,39 +280,41 @@ function CharacterFace({ character, pendingLabel, emptyLabel, scenery, sceneryId
           setView(front);
           return;
         }
-        if (isChargeName(character.name)) {
-          setKind("pending");
-          return;
-        }
+        setView(null);
         setKind("source");
       })
       .catch(() => {
         if (cancel) return;
         setLoaded(true);
-        setKind(isChargeName(character.name) ? "pending" : "source");
+        setView(null);
+        setKind("source");
       });
     return () => {
       cancel = true;
     };
-  }, [character.id, character.name]);
+  }, [character.id]);
 
-  if (!view) {
-    if (!loaded) return <div data-template="face" data-ground="black" data-plate="pending" className="aspect-[4/5] bg-black" />;
-    if (kind === "pending" || isChargeName(character.name)) return <PendingFace label={pendingLabel} />;
+  const preview = facePreview(character, view);
+  if (!loaded) return <div data-template="face" data-ground="black" data-plate="pending" className="aspect-[4/5] bg-black" />;
+  if (preview.kind === "pending") return <PendingFace label={pendingLabel} />;
+  if (preview.kind === "image") {
     return (
       <div data-template="face" data-ground="black" data-plate="source" className="flex aspect-[4/5] items-center justify-center bg-black">
-        {kind === "source" && character.views.front ? (
-          <img src={character.views.front} alt="" data-testid="card-view-front" className="max-h-full max-w-full object-contain" />
-        ) : kind === "source" ? (
-          <span className="px-3 text-center text-xs text-muted-foreground">{emptyLabel}</span>
-        ) : null}
+        <img src={preview.url} alt="" data-testid="card-view-front" className="max-h-full max-w-full object-contain" />
+      </div>
+    );
+  }
+  if (preview.kind === "empty") {
+    return (
+      <div data-template="face" data-ground="black" data-plate="source" className="flex aspect-[4/5] items-center justify-center bg-black">
+        <span className="px-3 text-center text-xs text-muted-foreground">{emptyLabel}</span>
       </div>
     );
   }
 
   return (
     <div data-testid="card-stage" data-template="face" data-ground={kind === "baked" ? "baked" : "black"} data-plate={kind} className="aspect-[4/5] bg-black">
-      <AvatarStage view={view} emotion="neutral" lids="open" gaze="center" framing="close" scenery={scenery} sceneryId={sceneryId} onPlate={(plate) => setKind(plate.kind)} />
+      <AvatarStage view={preview.view} emotion="neutral" lids="open" gaze="center" framing="close" scenery={scenery} sceneryId={sceneryId} onPlate={(plate) => setKind(plate.kind)} />
     </div>
   );
 }

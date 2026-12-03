@@ -34,14 +34,14 @@ export function chargeHeadPng(file: string): { png: Uint8Array; canvas: { w: num
 
 export function discoverApprovedHeads(): ApprovedHeads | null {
   const front = chargeHeadPng(APPROVED_CHARGE_FILES.front);
+  if (!front) return null;
   const left = chargeHeadPng(APPROVED_CHARGE_FILES.left);
   const right = chargeHeadPng(APPROVED_CHARGE_FILES.right);
-  if (!front || !left || !right) return null;
   const url = (file: string) => `/api/packs/charge-approved/${file}`;
   return {
     front: { file: APPROVED_CHARGE_FILES.front, url: url(APPROVED_CHARGE_FILES.front), canvas: front.canvas },
-    left: { file: APPROVED_CHARGE_FILES.left, url: url(APPROVED_CHARGE_FILES.left), canvas: left.canvas },
-    right: { file: APPROVED_CHARGE_FILES.right, url: url(APPROVED_CHARGE_FILES.right), canvas: right.canvas },
+    left: left ? { file: APPROVED_CHARGE_FILES.left, url: url(APPROVED_CHARGE_FILES.left), canvas: left.canvas } : null,
+    right: right ? { file: APPROVED_CHARGE_FILES.right, url: url(APPROVED_CHARGE_FILES.right), canvas: right.canvas } : null,
   };
 }
 
