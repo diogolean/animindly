@@ -1,6 +1,7 @@
 {
   "name": "Einstein realista",
   "id": "albert_einstein",
+  "personaSheetRef": "Albert Einstein",
   "views": {
     "front": {
       "canvas": {
