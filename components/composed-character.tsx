@@ -12,7 +12,7 @@ import { longSide, MIN_LONG_SIDE, sceneryPreference, type PlateKind, type Scener
 import { controlClass } from "@/lib/control-class";
 import type { EyeCapability, GazeDirection } from "@/lib/eye-rig";
 import { separableGaze } from "@/lib/eye-rig";
-import { isChargeName } from "@/lib/charge-parity";
+import { flatViewUrl } from "@/lib/charge-parity";
 import { fill, type MessageKey } from "@/lib/i18n";
 import { packVoiceUrls, viewHasMouth } from "@/lib/pack-voice";
 import { capsFromView, emotionTags, hoverTag, initialMap, leaveMap, NEUTRAL, pinTag, shownPose, type EmotionCaps, type MapState } from "@/lib/emotion-map";
@@ -142,11 +142,7 @@ export function ComposedCharacter({ character, rig }: { character: LibraryCharac
     setFraming("close");
   }
 
-  const flatUrl = isChargeName(character.name)
-    ? undefined
-    : active?.id === "three_quarter_left"
-      ? character.views.three_quarter_left ?? character.views.three_quarter
-      : active ? character.views[active.id] : undefined;
+  const flatUrl = active ? flatViewUrl(character, active.id) : undefined;
 
   return (
     <section className="mt-6" data-testid="composed-character">
