@@ -6,12 +6,13 @@ import { avatarJobReady, cancelAvatarAttempt, decideAvatarRequest, memoryAvatarS
 import { AVATAR_PAID_CALLS_AUTHORIZED } from "../lib/avatar-provider";
 import { realAvatarCall } from "../lib/accounts/generation-policy";
 import { abortAvatarProgress, applyAvatarEvent, avatarBatchShape, avatarJobFeedback, avatarRunning, costIsReportedZero, emptyAvatarProgress, foldAvatarEvents } from "../lib/avatar-progress";
-import { avatarReconnect, avatarTransport, coreAvatarIdentity, coreSpendMicro, labelOfflineAttempt, mapCoreAvatar, mapCoreStage, mapPuppetAvatar, presentCoreDebate, presentCorePayload, presentCoreSheet, presentCoreUsage, presentDebateCreated, presentDebateResponse, presentPlanUsage, promptForCore, rememberAvatarPoll, rememberedAvatarPoll, sanitizeAvatarError } from "../lib/avatar-core";
+import { avatarGenerateBody, avatarReconnect, avatarTransport, coreAvatarIdentity, coreSpendMicro, labelOfflineAttempt, mapCoreAvatar, mapCoreStage, mapPuppetAvatar, presentCoreDebate, presentCorePayload, presentCoreSheet, presentCoreUsage, presentDebateCreated, presentDebateResponse, presentPlanUsage, promptForCore, rememberAvatarPoll, rememberedAvatarPoll, sanitizeAvatarError } from "../lib/avatar-core";
+import { resourcesInText } from "../lib/accounts/owned";
 import { fill, translate } from "../lib/i18n";
 
 describe("avatar plan", () => {
   it("reads one speaker for a monologue, a presentation, and a speech", () => {
-    for (const prompt of ["A monologue by Ada about time", "Ada presents the library", "A speech by Ada Lovelace"]) {
+    for (const prompt of ["A monologue by Ada about time", "Um monólogo de Ada Lovelace sobre o tempo", "Ada presents the library", "A speech by Ada Lovelace"]) {
       const plan = inferAvatarPlan(prompt, "en-US");
       assert.equal(plan.defaultCount, 1);
       assert.equal(plan.participants.length, 1);
@@ -389,6 +390,14 @@ describe("avatar core contract", () => {
     assert.equal("requestId" in again.body && again.body.requestId, "req_offline");
     assert.equal(promptForCore("A debate about truth", ["Ada", "Grace"]), "A debate about truth\nAda, Grace");
     assert.equal(promptForCore("A speech by Ada", ["Ada"]), "A speech by Ada");
+    assert.deepEqual(avatarGenerateBody({ prompt: "Ada", name: "Ada", language: "pt-BR", dryRun: false }), {
+      prompt: "Ada", name: "Ada", language: "pt-BR", reuse: false, generate: true,
+    });
+    assert.equal(avatarGenerateBody({ prompt: "Ada", name: "Ada", language: "pt-BR", dryRun: true }).dryRun, true);
+    const owned = resourcesInText(JSON.stringify({
+      views: { left: { layers: [{ url: "/api/files/users/abc/puppets/ada_1/views/left/torso.png" }] } },
+    }));
+    assert.deepEqual(owned.files, ["users/abc/puppets/ada_1/views/left/torso.png"]);
   });
 });
 
@@ -434,8 +443,12 @@ describe("avatar routes", () => {
     assert.equal(post.includes("beginGeneration"), false);
     assert.equal(route.includes("beginGeneration"), false);
     assert.ok(gateAt >= 0 && proxyAt > gateAt);
-    assert.match(post, /generate:\s*true/);
-    assert.match(post, /reuse:\s*false/);
+    assert.match(post, /rememberOwned\(/);
+    assert.match(post, /avatarGenerateBody\(/);
+    assert.match(post, /coreReportsDryRun/);
+    assert.match(poll, /generate: true/);
+    assert.match(poll, /reuse: false/);
+    assert.match(poll, /dryRun: true/);
     assert.match(post, /coreAvatarIdentity\(coreBody\)/);
     const sent = post.slice(post.indexOf("const coreBody"), post.indexOf("Object.assign"));
     assert.equal(sent.includes("requestedResolution"), false);

@@ -1,9 +1,10 @@
 import { generationSwitch, realAvatarCall } from "@/lib/accounts/generation-policy";
 import { newId } from "@/lib/accounts/paths";
 import { isUser, requireUser } from "@/lib/accounts/http";
+import { rememberOwned } from "@/lib/accounts/owned";
 import { charactersFor } from "@/lib/accounts/store";
 import { cancelAvatarAttempt, decideAvatarRequest, fileAvatarStore } from "@/lib/avatar-batch";
-import { avatarMissBody, avatarReconnect, avatarTransport, coreAvatarIdentity, labelOfflineAttempt, presentCorePayload, promptForCore } from "@/lib/avatar-core";
+import { avatarGenerateBody, avatarMissBody, avatarReconnect, avatarTransport, coreAvatarIdentity, labelOfflineAttempt, presentCorePayload, promptForCore } from "@/lib/avatar-core";
 import { avatarAttemptKey, inferAvatarPlan } from "@/lib/avatar-plan";
 import { coreMode, coreUserHeader, json, proxyJson } from "@/lib/core";
 import { productEnv } from "@/lib/product-env";
@@ -17,6 +18,18 @@ import type { AvatarAttempt, LanguageCode } from "@/lib/contract";
  * charge. A retry of the same request returns the stored attempt. Everyone
  * else, and every core-off request, stays on the labeled fixture.
  */
+
+/** The core accepts dry-run only when this process and the core both say so. */
+async function coreReportsDryRun(): Promise<boolean> {
+  try {
+    const health = await proxyJson("/health", { method: "GET" });
+    if (!health.ok) return false;
+    const payload = await health.json().catch(() => null) as { dryRun?: unknown } | null;
+    return payload?.dryRun === true;
+  } catch {
+    return false;
+  }
+}
 
 function strings(value: unknown, limit: number): string[] {
   if (!Array.isArray(value)) return [];
@@ -85,17 +98,19 @@ export async function POST(req: Request) {
     const store = fileAvatarStore();
     const key = `core:${avatarAttemptKey(`${plan.prompt}\n${plan.language}\n${plan.requestedResolution}`, names)}`;
     const existing = store.read(actor.id, key);
-    if (existing?.transport === "core" && existing.ownerId === actor.id) return json(existing);
+    if (existing?.transport === "core" && existing.ownerId === actor.id) {
+      await rememberOwned(actor.id, JSON.stringify(existing));
+      return json(existing);
+    }
     const headers: Record<string, string> = { ...coreUserHeader(actor.id) };
     const adminToken = productEnv("ADMIN_TOKEN");
     if (adminToken) headers["x-animind-admin"] = adminToken;
-    const coreBody = JSON.stringify({
+    const coreBody = JSON.stringify(avatarGenerateBody({
       prompt: promptForCore(prompt, names),
       name: (names[0] ?? "person").slice(0, 40),
       language: language ?? plan.language,
-      reuse: false,
-      generate: true,
-    });
+      dryRun: await coreReportsDryRun(),
+    }));
     Object.assign(headers, coreAvatarIdentity(coreBody));
     const proxied = await proxyJson("/avatars", {
       method: "POST",
@@ -105,6 +120,7 @@ export async function POST(req: Request) {
     const payload = await proxied.json().catch(() => null);
     const presented = presentCorePayload(proxied.status, payload, actor.id);
     if (presented.status === 200 && "requestId" in presented.body && presented.body.ownerId === actor.id) {
+      await rememberOwned(actor.id, JSON.stringify(presented.body));
       return json(store.save(actor.id, key, presented.body));
     }
     return json(presented.body, presented.status);

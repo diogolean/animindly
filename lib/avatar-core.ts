@@ -62,6 +62,23 @@ export function coreAvatarIdentity(body: string): { "idempotency-key": string; "
   return { "idempotency-key": key, "x-request-id": requestId };
 }
 
+/** Body of POST /v1/avatars. dryRun is set only when the core health says it is in dry-run. */
+export function avatarGenerateBody(input: {
+  prompt: string;
+  name: string;
+  language: string;
+  dryRun: boolean;
+}): { prompt: string; name: string; language: string; reuse: false; generate: true; dryRun?: true } {
+  return {
+    prompt: input.prompt,
+    name: input.name,
+    language: input.language,
+    reuse: false,
+    generate: true,
+    ...(input.dryRun ? { dryRun: true as const } : {}),
+  };
+}
+
 export function promptForCore(prompt: string, names: string[]): string {
   const base = prompt.trim();
   const extra = names.filter((name) => {

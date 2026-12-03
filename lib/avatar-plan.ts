@@ -86,7 +86,7 @@ function namesFrom(prompt: string): string[] {
   if (between) return splitCast(between[1]);
   const versus = body.match(/^(.+?)\s+(?:versus|vs\.?)\s+(.+)$/i);
   if (versus) return splitCast(`${versus[1]}, ${versus[2]}`);
-  const withName = body.match(/\b(?:debate|monologo|monologue|apresentacao|apresentação|presentation|discurso|speech|palestra)\s+(?:de|do|da|of|by|com|with)\s+(.+)$/i);
+  const withName = body.match(/\b(?:debate|monologo|monólogo|monologue|apresentacao|apresentação|presentation|discurso|speech|palestra)\s+(?:de|do|da|of|by|com|with)\s+(.+)$/i);
   if (withName) return splitCast(withName[1]);
   const pair = body.match(/^(.+?)\s+(?:and|e)\s+(.+?)\s+(?:debate|debates|debatem|debatendo)\b/i);
   if (pair) return splitCast(`${pair[1]}, ${pair[2]}`);
