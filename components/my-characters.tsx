@@ -196,7 +196,7 @@ export function MyCharacters() {
                 data-testid="character-card"
                 className="flex w-full flex-col overflow-hidden rounded-[1.5rem] border border-white/10 bg-black transition hover:border-white/25"
               >
-                <CharacterFace character={character} pendingLabel={t("pendingPart")} emptyLabel={t("noFrontView")} scenery={pair.mode === "on"} sceneryId={pair.sceneryId} />
+                <CharacterFace character={character} pendingLabel={t("missingView")} emptyLabel={t("noFrontView")} scenery={pair.mode === "on"} sceneryId={pair.sceneryId} />
                 <div className="flex items-center justify-between gap-3 px-4 py-3">
                   <div className="min-w-0">
                     <p className="truncate font-medium">{character.name}</p>
