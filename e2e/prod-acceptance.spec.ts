@@ -12,7 +12,7 @@ const EMAIL = process.env.ANIMINDLY_E2E_EMAIL?.trim() ?? "";
 const PASSWORD = process.env.ANIMINDLY_E2E_PASSWORD?.trim() ?? "";
 const CAN_LOGIN = Boolean(EMAIL && PASSWORD);
 
-const CHARACTER_PROMPT = "Luna speaks about astronomy";
+const CHARACTER_PROMPT = "Luna talks about astronomy";
 const MONOLOGUE_PROMPT = "Luna talks about the moon";
 const DIALOGUE_PROMPT = "Uma conversa entre Luna e Orion sobre viver em Marte";
 
@@ -69,25 +69,19 @@ test("creates a character from a prompt", async ({ page }, info) => {
   await login(page);
   await open(page, "/");
   await page.getByTestId("creation-prompt").fill(CHARACTER_PROMPT);
-  const avatar = page.getByTestId("generate-avatar");
-  await expect(avatar).toBeVisible();
-  await expect(avatar).toHaveAttribute("data-state", /preview|confirm|sign-in/, { timeout: 15_000 });
-  await avatar.click();
+  await expect(page.getByTestId("generate")).toBeEnabled({ timeout: 15_000 });
+  await page.getByTestId("generate").click();
+  await expect(page.getByTestId("login-gate")).toHaveCount(0);
   await expect
     .poll(async () => {
-      const result = page.getByTestId("avatar-preview-result");
-      const progress = page.getByTestId("avatar-progress");
-      const stage = page.getByTestId("avatar-core-stage");
       const blocked = page.getByTestId("generation-block");
-      if (await blocked.count()) return `blocked:${(await blocked.textContent()) ?? ""}`;
-      if (await result.isVisible().catch(() => false)) return "preview";
-      if (await progress.isVisible().catch(() => false)) return "progress";
-      if (await stage.isVisible().catch(() => false)) return "stage";
+      if (await blocked.isVisible().catch(() => false)) return `blocked:${(await blocked.textContent()) ?? ""}`;
+      if (await page.getByTestId("stream-character-0").isVisible().catch(() => false)) return "stream";
+      if (await page.getByText(/Luna/i).first().isVisible().catch(() => false)) return "named";
       return "";
-    }, { timeout: 120_000 })
-    .not.toBe("");
-  const blocked = page.getByTestId("generation-block");
-  if (await blocked.count()) throw new Error(`character creation blocked: ${await blocked.textContent()}`);
+    }, { timeout: renderTimeoutMs() })
+    .toMatch(/^(stream|named)$/);
+  await expect(page.getByText(/Luna/i).first()).toBeVisible();
   await expectNoHorizontalOverflow(page);
   await snap(page, info, "character-from-prompt");
 });

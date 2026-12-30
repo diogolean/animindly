@@ -25,7 +25,7 @@ Set `ANIMINDLY_E2E_EMAIL` and `ANIMINDLY_E2E_PASSWORD` in the environment from a
 - `GET /api/health` returns a mode (`core`, `mock`, or `off`) and the studio is not `off`
 - Desktop `1280x800` and mobile `390x844`, failing on horizontal overflow
 - After login: both Einstein cards (realistic and charge) show a face and not `Pending`
-- A character request from a prompt
+- A character created from a prompt
 - A monologue episode and a two-character dialogue episode, each with a playable video
 
 Screenshots land in `e2e/artifacts/`.
