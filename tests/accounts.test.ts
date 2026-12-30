@@ -668,6 +668,20 @@ describe("accounts and character library", { concurrency: false }, () => {
     assert.equal(hashed.headers.get("location"), "https://preview.example.com/api/auth/google?next=%2Fbiblioteca");
     assert.equal(hashed.headers.get("set-cookie"), null);
 
+    const live = await startGoogle(new Request("https://animindly.com/api/auth/google?next=/characters"));
+    const liveUrl = new URL(live.headers.get("location") ?? "");
+    assert.equal(`${liveUrl.origin}${liveUrl.pathname}`, "https://accounts.google.com/o/oauth2/v2/auth");
+    assert.equal(liveUrl.searchParams.get("redirect_uri"), "https://animindly.com/api/auth/google/callback");
+    assert.equal(live.headers.get("location")?.includes("preview.example.com"), false);
+    assert.equal(live.headers.get("location")?.includes("vercel.app"), false);
+    const liveState = live.cookies.get("animind_google_state")?.value ?? "";
+    assert.equal(liveUrl.searchParams.get("state"), liveState);
+
+    const www = await startGoogle(new Request("https://www.animindly.com/api/auth/google?next=/characters"));
+    const wwwUrl = new URL(www.headers.get("location") ?? "");
+    assert.equal(wwwUrl.searchParams.get("redirect_uri"), "https://www.animindly.com/api/auth/google/callback");
+    assert.equal(www.headers.get("location")?.includes("vercel.app"), false);
+
     const started = await startGoogle(new Request("https://preview.example.com/api/auth/google?next=/biblioteca"));
     const authorize = new URL(started.headers.get("location") ?? "");
     assert.equal(`${authorize.origin}${authorize.pathname}`, "https://accounts.google.com/o/oauth2/v2/auth");
@@ -685,6 +699,7 @@ describe("accounts and character library", { concurrency: false }, () => {
     const original = globalThis.fetch;
     const seen: string[] = [];
     let expectLocal = true;
+    let expectLive = false;
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       const target = String(input);
       if (target === "https://oauth2.googleapis.com/token") {
@@ -694,6 +709,9 @@ describe("accounts and character library", { concurrency: false }, () => {
         if (expectLocal) {
           assert.equal(params.get("code"), "local");
           assert.equal(params.get("redirect_uri"), "http://localhost:3000/api/auth/google/callback");
+        } else if (expectLive) {
+          assert.equal(params.get("code"), "live");
+          assert.equal(params.get("redirect_uri"), "https://animindly.com/api/auth/google/callback");
         } else {
           seen.push(target);
           assert.equal(params.get("redirect_uri"), "https://preview.example.com/api/auth/google/callback");
@@ -704,6 +722,11 @@ describe("accounts and character library", { concurrency: false }, () => {
         assert.equal((init?.headers as { authorization?: string }).authorization, "Bearer access-token");
         if (expectLocal) {
           expectLocal = false;
+          expectLive = true;
+          return new Response(JSON.stringify({ email, email_verified: true, name: "Not Diogo" }), { status: 200 });
+        }
+        if (expectLive) {
+          expectLive = false;
           return new Response(JSON.stringify({ email, email_verified: true, name: "Not Diogo" }), { status: 200 });
         }
         seen.push(target);
@@ -718,6 +741,14 @@ describe("accounts and character library", { concurrency: false }, () => {
         }),
       );
       assert.equal(localDone.headers.get("location"), "http://localhost:3000/biblioteca");
+      const liveDone = await finishGoogle(
+        new Request(`https://animindly.com/api/auth/google/callback?code=live&state=${encodeURIComponent(liveState)}`, {
+          headers: { cookie: `animind_google_state=${liveState}` },
+        }),
+      );
+      assert.equal(liveDone.status, 307);
+      assert.equal(liveDone.headers.get("location"), "https://animindly.com/characters");
+      assert.equal(liveDone.headers.get("location")?.includes("vercel.app"), false);
       const done = await finishGoogle(
         new Request(`https://preview.example.com/api/auth/google/callback?code=abc&state=${encodeURIComponent(state)}`, {
           headers: { cookie: `animind_google_state=${state}` },
@@ -822,6 +853,12 @@ describe("accounts and character library", { concurrency: false }, () => {
     );
     assert.equal(authOrigin(new Request("http://localhost:3000/api/auth/google", { headers: { "x-forwarded-host": "localhost:3000" } })), "http://localhost:3000");
     assert.equal(authOrigin(new Request("https://animind-abc123.vercel.app/api/auth/google")), "https://preview.example.com");
+    assert.equal(authOrigin(new Request("https://animindly.com/api/auth/google")), "https://animindly.com");
+    assert.equal(authOrigin(new Request("https://www.animindly.com/api/auth/google")), "https://www.animindly.com");
+    assert.equal(
+      authOrigin(new Request("https://animindly.com/api/auth/google", { headers: { "x-forwarded-host": "animindly.com", "x-forwarded-proto": "https" } })),
+      "https://animindly.com",
+    );
     delete process.env.ANIMINDLY_AUTH_URL;
     delete process.env.ANIMIND_AUTH_URL;
     assert.equal(authOrigin(new Request("http://127.0.0.1:3000/api/auth/google")), "http://127.0.0.1:3000");

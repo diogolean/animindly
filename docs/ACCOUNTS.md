@@ -21,7 +21,7 @@ The Next.js app reads [`.env.example`](../.env.example). Image, script, and spee
 | Where the values live | Local `.env.local` and, for a deploy, Vercel env (Preview and Production). Never git. |
 | Callback this app sends | `{origin}/api/auth/google/callback` |
 | Registered today | `http://localhost:3000/api/auth/google/callback` (used). `http://localhost:3000/api/auth/callback/google` (registered, unused). |
-| Still to add on the client | The preview alias `https://<project>-git-feat-mvp-ui-<team>.vercel.app/api/auth/google/callback`, and production `https://animindly.com/api/auth/google/callback`. `http://127.0.0.1:3000/api/auth/google/callback` only if the browser uses that host. |
+| Still to add on the client | The preview alias `https://<project>-git-feat-mvp-ui-<team>.vercel.app/api/auth/google/callback`, production `https://animindly.com/api/auth/google/callback`, and `https://www.animindly.com/api/auth/google/callback` if www is used. Opening animindly.com or www stays on that host even when Production `ANIMINDLY_AUTH_URL` still names a preview alias. `http://127.0.0.1:3000/api/auth/google/callback` only if the browser uses that host. |
 | Pilot link | `SEED_SUPERADMIN_EMAIL=diogolean@gmail.com` so that Google account is the `super_admin`. `contato@sosilha.com.br` is a test user and becomes role `user` unless seeded on purpose. |
 | Invoices | OAuth itself is not a metered API. The Cloud billing account for this login is [Billing](https://console.cloud.google.com/billing?authuser=3) (authuser 3, `contato@sosilha.com.br`). |
 
