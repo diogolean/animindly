@@ -443,16 +443,18 @@ describe("avatar routes", () => {
     assert.equal(post.includes("beginGeneration"), false);
     assert.equal(route.includes("beginGeneration"), false);
     assert.ok(gateAt >= 0 && proxyAt > gateAt);
-    assert.match(post, /rememberOwned\(/);
+    assert.match(route, /await rememberOwned\(/);
+    assert.match(post, /deliver\(actor\.id,/);
     assert.match(post, /avatarGenerateBody\(/);
     assert.match(post, /coreReportsDryRun/);
     assert.match(poll, /generate: true/);
     assert.match(poll, /reuse: false/);
     assert.match(poll, /dryRun: true/);
-    assert.match(post, /coreAvatarIdentity\(coreBody\)/);
-    const sent = post.slice(post.indexOf("const coreBody"), post.indexOf("Object.assign"));
+    assert.match(post, /coreAvatarIdentity\(coreBody, attempt\)/);
+    const sent = post.slice(post.indexOf("const coreBody"), proxyAt);
     assert.equal(sent.includes("requestedResolution"), false);
-    assert.match(post, /existing\?\.transport === "core"/);
+    assert.ok(post.indexOf("await store.claim(build)") > gateAt && post.indexOf("await store.claim(build)") < proxyAt);
+    assert.match(post, /avatarBuilds\(actor\.id\)/);
     assert.equal(post.includes("generate_character_image"), false);
     assert.equal(post.includes("create_puppet"), false);
     assert.equal(post.includes("generate_view"), false);
@@ -572,14 +574,22 @@ describe("puppet v3 avatar", () => {
     assert.match(identity["x-request-id"], /^[A-Za-z0-9_-]{8,80}$/);
     assert.deepEqual(identity, coreAvatarIdentity('{"generate":true,"name":"Ada"}'));
     assert.notEqual(identity["idempotency-key"], coreAvatarIdentity('{"generate":true,"name":"Bento"}')["idempotency-key"]);
+    const first = coreAvatarIdentity('{"generate":true,"name":"Ada"}', 1);
+    const second = coreAvatarIdentity('{"generate":true,"name":"Ada"}', 2);
+    assert.deepEqual(first, coreAvatarIdentity('{"generate":true,"name":"Ada"}', 1));
+    for (const header of ["idempotency-key", "x-request-id"] as const) {
+      assert.equal(new Set([identity[header], first[header], second[header]]).size, 3);
+      assert.notEqual(first[header], coreAvatarIdentity('{"generate":true,"name":"Bento"}', 1)[header]);
+    }
+    assert.match(second["x-request-id"], /^[a-z0-9_]{8,48}$/);
     const blocked = presentCorePayload(403, { error: "spend:approval" }, "usr_admin");
     assert.equal(blocked.status, 403);
     assert.equal("code" in blocked.body && blocked.body.code, "approval");
-    // The shape proxyJson really sends: a generic `error` and the core's reason in `code`.
-    for (const [code, status, shown] of [["admin", 503, "unavailable"], ["login", 403, "unapproved"], ["approval", 403, "approval"], ["disabled", 403, "disabled"]] as const) {
+    // Preserve the specific, allowlisted reason even alongside a generic `error`.
+    for (const [code, status] of [["admin", 503], ["login", 403], ["approval", 403], ["disabled", 403]] as const) {
       const refused = presentCorePayload(403, { error: "Erro do núcleo 403", code }, "usr_admin");
       assert.equal(refused.status, status);
-      assert.equal("code" in refused.body && refused.body.code, shown);
+      assert.equal("code" in refused.body && refused.body.code, code);
     }
     assert.equal(JSON.stringify(blocked.body).includes("\"ready\":true"), false);
     assert.equal(mapped.scenery?.embedded, false);

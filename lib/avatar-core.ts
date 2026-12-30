@@ -1,6 +1,8 @@
-import type { AvatarAnchorReport, AvatarAttempt, AvatarEventRecord, AvatarJobState, AvatarOutcome, AvatarProgressStage, AvatarReview, AvatarSceneryReport, CharacterView, CoreUsageView, Layer, Viseme } from "./contract";
+import type { AvatarAnchorReport, AvatarAttempt, AvatarEventRecord, AvatarJobState, AvatarOutcome, AvatarProgressStage, AvatarReview, AvatarSceneryReport, CharacterView, CoreUsageView, LanguageCode, Layer, Viseme } from "./contract";
 import { VISEMES } from "./contract";
 import { AVATAR_PROGRESS_STAGES } from "./contract";
+import { inferAvatarPlan } from "./avatar-plan";
+import { apiErrorMessage } from "./i18n";
 
 /** Browser key for the poll id. It does not start a job and it is not a generate flag. */
 export const AVATAR_POLL_KEY = "animindly-avatar-poll";
@@ -49,15 +51,17 @@ export function avatarMissBody(): { error: "Pedido não encontrado" } {
 }
 
 /**
- * Identity the core requires on a paid `POST /v1/avatars`.
- * Both values are 8–80 URL-safe characters and stay the same for the same body.
+ * Omit the attempt only for the stable browser handle (the legacy identity).
+ * Every paid build, including the first, gets a distinct, repeatable suffix.
  */
-export function coreAvatarIdentity(body: string): { "idempotency-key": string; "x-request-id": string } {
+export function coreAvatarIdentity(body: string, attempt?: number): { "idempotency-key": string; "x-request-id": string } {
+  if (attempt !== undefined && (!Number.isSafeInteger(attempt) || attempt < 1)) throw new Error("core attempt");
   let hash = 5381;
   for (let i = 0; i < body.length; i += 1) hash = ((hash << 5) + hash + body.charCodeAt(i)) >>> 0;
   const hex = hash.toString(16).padStart(8, "0");
-  const key = `coreav_${hex}`;
-  const requestId = `corereq_${hex}`;
+  const suffix = attempt === undefined ? "" : `_a${attempt}`;
+  const key = `coreav_${hex}${suffix}`;
+  const requestId = `corereq_${hex}${suffix}`;
   if (!CORE_IDENTITY.test(key) || !CORE_IDENTITY.test(requestId)) throw new Error("core identity");
   return { "idempotency-key": key, "x-request-id": requestId };
 }
@@ -77,6 +81,55 @@ export function avatarGenerateBody(input: {
     generate: true,
     ...(input.dryRun ? { dryRun: true as const } : {}),
   };
+}
+
+/** Both ends can derive the poll handle before the server checks dry-run mode. */
+export function avatarSubmission(prompt: string, language?: LanguageCode) {
+  const plan = inferAvatarPlan(prompt, language);
+  const names = plan.participants.filter((item) => plan.selectedIds.includes(item.id)).map((item) => item.name);
+  const input = {
+    prompt: promptForCore(prompt, names),
+    name: (names[0] ?? "person").slice(0, 40),
+    language: plan.language,
+  };
+  const pollId = coreAvatarIdentity(JSON.stringify(avatarGenerateBody({ ...input, dryRun: false })))["x-request-id"];
+  return { input, pollId };
+}
+
+/** A missing claim can race the POST; a lost response is not proof that generation failed. */
+type AvatarReply = AvatarAttempt | { pending: true; missing?: boolean } | { failure: string };
+
+async function avatarReply(path: string, init: RequestInit): Promise<AvatarReply> {
+  try {
+    const response = await fetch(path, init);
+    if (response.status === 404) return { pending: true, missing: true };
+    const data = await response.json();
+    if (response.status === 202 && data?.code === "avatar_pending") return { pending: true };
+    if (Array.isArray(data?.jobs)) return data as AvatarAttempt;
+    if (typeof data?.code === "string") {
+      const local = ["auth_required", "auth_unconfigured", "accounts_unavailable", "unapproved", "avatar_result_unknown"];
+      return { failure: local.includes(data.code) ? data.code : avatarFailureCode(data) };
+    }
+  } catch {
+    // Reconnect by GET even if the POST response never reached this tab.
+  }
+  return { pending: true };
+}
+
+export function readAvatarAttempt(path: string, signal: AbortSignal) {
+  return avatarReply(path, { method: "GET", signal, cache: "no-store" });
+}
+
+export function submitCoreAvatar(
+  storage: Pick<Storage, "setItem">,
+  body: { prompt: string; language: LanguageCode; addedNames: string[]; selectedIds: string[] },
+  signal: AbortSignal,
+) {
+  rememberAvatarPoll(storage, avatarSubmission(body.prompt, body.language).pollId);
+  return avatarReply("/api/avatars", {
+    method: "POST", signal, headers: { "content-type": "application/json", prefer: "respond-async" },
+    body: JSON.stringify(body),
+  });
 }
 
 export function promptForCore(prompt: string, names: string[]): string {
@@ -435,32 +488,62 @@ export function mapPuppetAvatar(payload: unknown, ownerId: string): AvatarAttemp
   };
 }
 
-/** A core status that is not the owner's job becomes a fixed 404. The payload is not copied. */
-export function presentCorePayload(status: number, payload: unknown, ownerId: string): { status: number; body: AvatarAttempt | { error: string; code?: string } } {
-  if (status === 404 || payload == null) return { status: 404, body: avatarMissBody() };
+// Only a fully structured build diagnostic is eligible for the separate reason field.
+export function avatarBuildReason(value: unknown): string | undefined {
+  return typeof value === "string" && /^avatar_build:[A-Za-z_]{1,48}:[A-Za-z_]{1,48}(:[A-Za-z0-9_.]{1,48})?$/.test(value)
+    ? value : undefined;
+}
+
+// Fixed public codes. Never use upstream text as a message or translation key.
+const AVATAR_FAILURE_STATUS = {
+  admin: 503, login: 403, user: 400, dry_run_disabled: 403,
+  disabled: 403, approval: 403, credential: 503, price_unavailable: 503,
+  budget: 402, request_budget: 402, spend_cap: 402, over_cap: 400,
+  rate: 429, busy: 429, ledger: 503, unavailable: 503, timeout: 504,
+  conflict: 409, replay: 409, stream: 503,
+  idempotency: 400, idempotency_required: 400, request_id_required: 400,
+  core_error: 502, core_unavailable: 502, core_timed_out: 504,
+  avatar_build_failed: 502, avatar_unreadable: 502, avatar_incomplete: 400,
+};
+type AvatarFailure = keyof typeof AVATAR_FAILURE_STATUS;
+
+export function avatarFailureCode(payload: unknown): AvatarFailure {
+  if (!payload || typeof payload !== "object") return "core_error";
+  const { code, detail, error } = payload as Record<string, unknown>;
+  const nested = detail && typeof detail === "object" && "code" in detail ? detail.code : null;
+  for (const value of [code, nested, detail, error]) {
+    if (typeof value !== "string") continue;
+    if (value.startsWith("avatar_build:")) return "avatar_build_failed";
+    const reason = value.replace(/^spend:/, "");
+    if (Object.hasOwn(AVATAR_FAILURE_STATUS, reason)) return reason as AvatarFailure;
+  }
+  return "core_error";
+}
+
+/** The general request-budget message is about shortening an episode. */
+export function avatarMessageCode(code: string) {
+  return code === "request_budget" ? "avatar_request_budget" : code;
+}
+
+function avatarFailure(code: AvatarFailure, reason?: string) {
+  const error = apiErrorMessage("pt-BR", { code: avatarMessageCode(code) });
+  return { status: AVATAR_FAILURE_STATUS[code], body: { code, error, ...(reason ? { reason } : {}) } };
+}
+
+/** Only a lookup miss is a 404. The reason is never part of the visible message. */
+export function presentCorePayload(status: number, payload: unknown, ownerId: string, method: "GET" | "POST" = "GET"): { status: number; body: AvatarAttempt | { error: string; code?: string; reason?: string } } {
+  if (method === "GET" && status === 404) return { status: 404, body: avatarMissBody() };
   if (status !== 200) {
-    const error = payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
-      ? payload.error
-      : "";
-    const code = payload && typeof payload === "object" && "code" in payload && typeof payload.code === "string"
-      ? payload.code
-      : "";
-    // proxyJson always fills `error` with a generic status line; the core's reason is in `code`.
-    const reason = code || error;
-    // The route already refused non-admins, so "admin" means the server's own ADMIN_TOKEN is missing or wrong.
-    if (reason === "admin") return { status: 503, body: { error: "Geração indisponível", code: "unavailable" } };
-    if (reason === "login") return { status: 403, body: { error: "Esta conta ainda não pode gerar", code: "unapproved" } };
-    if (reason === "spend:approval" || reason === "approval") return { status: 403, body: { error: "O núcleo não aprovou este gasto", code: "approval" } };
-    if (reason === "spend:price_unavailable" || reason === "price_unavailable") return { status: 403, body: { error: "Preço desta chamada não está publicado", code: "price_unavailable" } };
-    if (reason === "spend:credential" || reason === "credential" || reason === "spend:over_cap" || reason === "over_cap") return { status: 503, body: { error: "Geração indisponível", code: "unavailable" } };
-    if (reason === "disabled") return { status: 403, body: { error: "Geração desligada", code: "disabled" } };
-    return { status: status === 403 ? 403 : 502, body: avatarMissBody() };
+    const code = avatarFailureCode(payload);
+    const reason = method === "POST" && code === "avatar_build_failed" && payload && typeof payload === "object" && "reason" in payload
+      ? avatarBuildReason(payload.reason) : undefined;
+    return avatarFailure(code, reason);
   }
   const puppet = mapPuppetAvatar(payload, ownerId);
   if (puppet) return { status: 200, body: puppet };
-  if (coreNeedsChoice(payload)) return { status: 400, body: { error: "O plano do avatar está incompleto", code: "avatar_incomplete" } };
+  if (coreNeedsChoice(payload)) return avatarFailure("avatar_incomplete");
   const mapped = mapCoreAvatar(payload, ownerId);
-  if (!mapped) return { status: 502, body: avatarMissBody() };
+  if (!mapped) return avatarFailure("avatar_unreadable");
   return { status: 200, body: mapped };
 }
 
