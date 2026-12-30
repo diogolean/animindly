@@ -86,6 +86,14 @@ describe("factory pack import", () => {
     assert.equal(rig.views.right.layers.length > 0, true);
   });
 
+  it("does not turn a profile-only folder into a character with a right view", () => {
+    const files = factoryFiles("isaac_newton_profile", 12).filter((file) => file.path.includes("/views/front/") || file.path.endsWith("character.png") || file.path.endsWith("puppet.json") || file.path.endsWith("emotion_sheet.png"));
+    const converted = normalizeImportFiles(files);
+    const puppet = JSON.parse(converted.find((file) => file.path === "puppet.json")!.bytes.toString("utf8")) as { views: Record<string, unknown> };
+    assert.deepEqual(Object.keys(puppet.views), ["profile"]);
+    assert.equal(converted.some((file) => file.path === "views/three-quarter-right.png"), false);
+  });
+
   it("leaves an app puppet pack unchanged", () => {
     const files = [{ path: "puppet.json", bytes: Buffer.from(JSON.stringify({ name: "Einstein realista", views: { front: { layers: [{ name: "head" }] } } })) }];
     assert.equal(normalizeImportFiles(files), files);

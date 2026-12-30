@@ -1,5 +1,6 @@
 import { reservedMouthVariations, VISEMES, type Character, type CharacterView, type Layer, type ViewName, type Viseme } from "../contract";
 import type { LibraryCharacter } from "./types";
+import { mirrorView } from "../view-fallback";
 
 const emptyView = (): CharacterView => ({ canvas: { w: 512, h: 640 }, layers: [], visemes: {}, mouthVariations: reservedMouthVariations() });
 
@@ -159,9 +160,8 @@ export function puppetToRig(character: LibraryCharacter, puppet: unknown): Chara
       "3/4",
       "34",
     ]) ?? emptyView();
-  const right =
-    firstNamedView(views, ["three-quarter-right", "right", "3-4-right", "3/4-right", "34-right", "three-quarter-direita", "direita"]) ??
-    emptyView();
+  const storedRight = firstNamedView(views, ["three-quarter-right", "right", "3-4-right", "3/4-right", "34-right", "three-quarter-direita", "direita"]);
+  const right = storedRight ?? (left.layers.length ? mirrorView(left) : null) ?? emptyView();
   const rigViews: Record<ViewName, CharacterView> = { front, left, right };
   const frontImage = character.views.front ?? null;
   return {

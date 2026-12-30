@@ -515,7 +515,8 @@ describe("accounts and character library", { concurrency: false }, () => {
     assert.match(stored.views["three-quarter"].layers[0]!.url, /\/layers\/three-quarter\/head\.png$/);
     const rig = puppetToRig(imported, stored);
     assert.equal(rig.views.left.layers[0]?.name, "head");
-    assert.equal(rig.views.right.layers.length, 0);
+    assert.equal(rig.views.right.layers[0]?.name, "head");
+    assert.match(rig.views.right.layers[0]?.url ?? "", /\/api\/library\/mirror\//);
 
     const withRight = {
       ...puppet,

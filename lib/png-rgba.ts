@@ -100,6 +100,22 @@ export function cropRaster(raster: Raster, box: { x: number; y: number; w: numbe
   return { width: box.w, height: box.h, data };
 }
 
+/** Horizontal mirror. The right view can be the left view turned around. */
+export function flipRasterX(raster: Raster): Raster {
+  const data = new Uint8ClampedArray(raster.data.length);
+  for (let y = 0; y < raster.height; y += 1) {
+    for (let x = 0; x < raster.width; x += 1) {
+      const from = (y * raster.width + (raster.width - 1 - x)) * 4;
+      const to = (y * raster.width + x) * 4;
+      data[to] = raster.data[from]!;
+      data[to + 1] = raster.data[from + 1]!;
+      data[to + 2] = raster.data[from + 2]!;
+      data[to + 3] = raster.data[from + 3]!;
+    }
+  }
+  return { width: raster.width, height: raster.height, data };
+}
+
 /** Encodes an 8-bit RGBA PNG. The decoder in this file reads it back. */
 export function encodePngRgba(raster: Raster): Uint8Array {
   const stride = raster.width * 4;

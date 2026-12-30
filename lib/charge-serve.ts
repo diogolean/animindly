@@ -9,6 +9,7 @@ import {
 } from "./charge-parity";
 import { discoverApprovedHeads } from "./charge-heads";
 import type { Character } from "./contract";
+import { withRightFallback } from "./view-fallback";
 
 const SCENERY_FILE = path.join(process.cwd(), "private/characters/shared-scenery/studio.png");
 
@@ -32,7 +33,7 @@ export function sharedSceneryPng(): Uint8Array | null {
 }
 
 export async function presentLibraryCharacter(character: LibraryCharacter): Promise<LibraryCharacter> {
-  return presentPairMember(character, await discoverApprovedHeads(), sharedSceneryUrl());
+  return withRightFallback(presentPairMember(character, await discoverApprovedHeads(), sharedSceneryUrl()));
 }
 
 export async function presentLibraryRig(character: LibraryCharacter, rig: Character | null): Promise<Character | null> {
