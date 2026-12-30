@@ -575,6 +575,12 @@ describe("puppet v3 avatar", () => {
     const blocked = presentCorePayload(403, { error: "spend:approval" }, "usr_admin");
     assert.equal(blocked.status, 403);
     assert.equal("code" in blocked.body && blocked.body.code, "approval");
+    // The shape proxyJson really sends: a generic `error` and the core's reason in `code`.
+    for (const [code, status, shown] of [["admin", 503, "unavailable"], ["login", 403, "unapproved"], ["approval", 403, "approval"], ["disabled", 403, "disabled"]] as const) {
+      const refused = presentCorePayload(403, { error: "Erro do núcleo 403", code }, "usr_admin");
+      assert.equal(refused.status, status);
+      assert.equal("code" in refused.body && refused.body.code, shown);
+    }
     assert.equal(JSON.stringify(blocked.body).includes("\"ready\":true"), false);
     assert.equal(mapped.scenery?.embedded, false);
     assert.equal(mapped.scenery?.separate, true);

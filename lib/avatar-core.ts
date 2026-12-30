@@ -445,8 +445,11 @@ export function presentCorePayload(status: number, payload: unknown, ownerId: st
     const code = payload && typeof payload === "object" && "code" in payload && typeof payload.code === "string"
       ? payload.code
       : "";
-    const reason = error || code;
-    if (reason === "admin" || reason === "login") return { status: 403, body: { error: "Esta conta ainda não pode gerar", code: "unapproved" } };
+    // proxyJson always fills `error` with a generic status line; the core's reason is in `code`.
+    const reason = code || error;
+    // The route already refused non-admins, so "admin" means the server's own ADMIN_TOKEN is missing or wrong.
+    if (reason === "admin") return { status: 503, body: { error: "Geração indisponível", code: "unavailable" } };
+    if (reason === "login") return { status: 403, body: { error: "Esta conta ainda não pode gerar", code: "unapproved" } };
     if (reason === "spend:approval" || reason === "approval") return { status: 403, body: { error: "O núcleo não aprovou este gasto", code: "approval" } };
     if (reason === "spend:price_unavailable" || reason === "price_unavailable") return { status: 403, body: { error: "Preço desta chamada não está publicado", code: "price_unavailable" } };
     if (reason === "spend:credential" || reason === "credential" || reason === "spend:over_cap" || reason === "over_cap") return { status: 503, body: { error: "Geração indisponível", code: "unavailable" } };
