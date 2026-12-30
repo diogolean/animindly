@@ -51,7 +51,8 @@ export function inferLanguage(prompt: string): LanguageCode {
   if (/[\u0400-\u04ff]/u.test(prompt)) return "ru-RU";
   const text = fold(prompt);
   const portugueseSignals = text.match(/\b(uma|entre|e|o|a|sobre|debatendo|conversa|personagem|fala|temas|biblicos|morte|ensina|com)\b/g)?.length ?? 0;
-  if (portugueseSignals >= 2 || /[ãõçâêô]/i.test(prompt)) return "pt-BR";
+  if (portugueseSignals >= 2 || /[ãõçâêô]/i.test(prompt) || /\b(mon[oó]logo|personagens|debatem)\b/i.test(prompt)) return "pt-BR";
+  if (/\b(between|monologue|about|two characters)\b/.test(text)) return "en-US";
   if (/\b(una|entre|sobre|habla|conversacion|personaje|ensenar|con)\b/.test(text) || /[ñ¿¡]/.test(prompt)) return "es-ES";
   if (/\b(une|entre|avec|parle|conversation|personnage|enseigne|sur)\b/.test(text)) return "fr-FR";
   if (/\b(eine|zwischen|spricht|gesprach|figur|lehrt|uber|mit)\b/.test(text)) return "de-DE";

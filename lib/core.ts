@@ -75,9 +75,11 @@ export async function coreFetch(path: string, init?: RequestInit): Promise<Respo
   throw lastError;
 }
 
-/** Both absolute and root-relative core URLs must use the authenticated file route. */
-export const rewriteFileUrls = (text: string) =>
-  text.replace(/"(?:https?:\/\/[^"\s]+?)?\/v1\/files\/([^"?#]*)(?:[?#][^"]*)?"/g, '"/api/files/$1"');
+/** Rewrite individual JSON strings, not fragments of prompts or script lines. */
+function fileUrl(value: string) {
+  const file = value.match(/^(?:https?:\/\/[^\s?#]+?)?\/v1\/files\/([^\s?#]+)(?:[?#].*)?$/);
+  return file ? `/api/files/${file[1]}` : value;
+}
 
 const spendCodes = new Set([
   "disabled", "approval", "credential", "budget", "request_budget", "rate", "busy",
@@ -106,12 +108,16 @@ export async function proxyJson(path: string, init?: RequestInit): Promise<Respo
       const fallback = r.status === 402 ? "budget" : r.status === 401 ? "credential" : "core_error";
       return json({ error: `Erro do núcleo ${r.status}`, code: failureCode(error ?? {}, fallback) }, r.status);
     }
-    const text = rewriteFileUrls(await r.text());
-    const key = coreKey();
+    const secrets = [coreKey(), productEnv("ADMIN_TOKEN")];
     // Provider exception messages and diagnostics can contain private request data.
-    const data = JSON.parse(text, (field, value) => {
-      if (/^(authorization|api_?key|token|generatorNote)$/i.test(field)) return undefined;
-      return key && typeof value === "string" && value.includes(key) ? value.replaceAll(key, "[redacted]") : value;
+    const data = JSON.parse(await r.text(), (field, value) => {
+      if (/^(authorization|api_?key|token|generatorNote|x-animind-admin)$/i.test(field)) return undefined;
+      if (typeof value !== "string") return value;
+      let safe = fileUrl(value);
+      for (const secret of secrets) {
+        if (secret && safe.includes(secret)) safe = safe.replaceAll(secret, "[redacted]");
+      }
+      return safe;
     }) as Record<string, unknown>;
     if ((path === "/render" || path.startsWith("/jobs/")) && data.status === "failed") {
       data.code = failureCode(data, "render_failed");

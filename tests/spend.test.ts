@@ -28,7 +28,7 @@ import { noteNestedProviderRead } from "../lib/spend/nested-read";
 import { readProvider, readReportedMinor } from "../lib/spend/usage-report";
 import { opaqueUserId } from "../lib/accounts/opaque-user";
 import { resourcesInText } from "../lib/accounts/owned";
-import { planCreation } from "../lib/api";
+import { planCreation, waitJob } from "../lib/api";
 import { episodeStage, generateEpisode } from "../lib/episode";
 import { fallbackVoiceCatalog } from "../lib/voices";
 import type { RenderRequest } from "../lib/contract";
@@ -350,6 +350,7 @@ describe("paid routes with a fixture core", () => {
     const video = process.env.ANIMINDLY_TEST_MP4 ? await readFile(process.env.ANIMINDLY_TEST_MP4) : null;
     let poll = 0;
     let blocked = false;
+    let jobFailure = false;
     const core = await listen(async (req, res) => {
       const send = (data: unknown, status = 200) => {
         res.writeHead(status, { "content-type": "application/json" });
@@ -380,6 +381,7 @@ describe("paid routes with a fixture core", () => {
       }
       const id = `episode_${renders.length}`;
       if (req.url === `/v1/jobs/${id}`) {
+        if (jobFailure) return send({ id, status: "failed", error: "budget", detail: key });
         if (poll++ === 0) return send({ id, status: "running", progress: 0.25 });
         return send({ id, status: "done", progress: 1, result: {
           ...renders.at(-1), script: [{ speaker: 0, text: "Hello" }],
@@ -449,6 +451,11 @@ describe("paid routes with a fixture core", () => {
     assert.deepEqual(created, ["Luna", "Max", "Luna"]);
     assert.equal(renders[1].template, "solo");
     assert.equal(solo.result.characters.length, 1);
+    jobFailure = true;
+    await assert.rejects(waitJob(solo.id, () => {}), { code: "budget" });
+    jobFailure = false;
+    await assert.rejects(waitJob({ ...solo, result: { ...solo.result, videoUrl: null } }, () => {}), { code: "video_missing" });
+    await assert.rejects(waitJob({ ...solo, result: { ...solo.result, videoUrl: "https://other.invalid/video.mp4" } }, () => {}), { code: "video_missing" });
     if (video) {
       const { verifyMobile } = await import("./episode-mobile");
       await verifyMobile(app.base, admin.email, password, video, () => { blocked = true; });
