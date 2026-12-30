@@ -4,9 +4,9 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, beforeEach, it } from "node:test";
-import { avatarReconnect, avatarSubmission, coreAvatarIdentity, readAvatarAttempt, rememberedAvatarPoll, submitCoreAvatar } from "../lib/avatar-core";
+import { avatarMessageCode, avatarReconnect, avatarSubmission, coreAvatarIdentity, readAvatarAttempt, rememberedAvatarPoll, submitCoreAvatar } from "../lib/avatar-core";
 import { ownsResource } from "../lib/accounts/owned";
-import { apiErrorMessage } from "../lib/i18n";
+import { apiErrorMessage, translate } from "../lib/i18n";
 
 // Run the real route and proxy in this test process, with no Next request context or sockets.
 const load = createRequire(import.meta.url);
@@ -62,6 +62,7 @@ beforeEach(() => {
 
 it("reconnects during a dropped POST, isolates owners and delivers the saved puppet without another build", async (t) => {
   assert.equal(maxDuration, 300);
+  const log = t.mock.method(console, "warn", () => {});
   let calls = 0;
   let now = Date.now();
   t.mock.method(Date, "now", () => now);
@@ -122,32 +123,82 @@ it("reconnects during a dropped POST, isolates owners and delivers the saved pup
   }
   assert.equal(await ownsResource(actor.id, "file", "ada/head.png"), false);
   assert.equal(calls, 1);
+  assert.equal(log.mock.callCount(), 0);
 });
 
-it("stores only a localized failure code on build errors, including on reconnect and retry", async (t) => {
-  for (const status of [500, 502]) {
-    let calls = 0;
-    const input = { ...body, prompt: `A speech by Lin about ${status}` };
-    const mock = t.mock.method(globalThis, "fetch", async (url: string) => {
+const failures: [number, unknown, string, number][] = [
+  [403, { detail: "admin" }, "admin", 503],
+  [403, { detail: "login" }, "login", 403],
+  [400, { detail: "user" }, "user", 400],
+  [403, { detail: "dry_run_disabled" }, "dry_run_disabled", 403],
+  [403, { detail: "spend:disabled" }, "disabled", 403],
+  [403, { detail: "spend:approval" }, "approval", 403],
+  [503, { detail: "spend:credential" }, "credential", 503],
+  [503, { detail: "spend:price_unavailable" }, "price_unavailable", 503],
+  [402, { detail: "spend:budget" }, "budget", 402],
+  [402, { detail: { code: "spend:request_budget" } }, "request_budget", 402],
+  [402, { code: "spend_cap" }, "spend_cap", 402],
+  [400, { detail: "spend:over_cap" }, "over_cap", 400],
+  [429, { detail: "spend:rate" }, "rate", 429],
+  [429, { detail: "spend:busy" }, "busy", 429],
+  [503, { detail: "spend:ledger" }, "ledger", 503],
+  [503, { detail: "spend:unavailable" }, "unavailable", 503],
+  [504, { detail: "spend:timeout" }, "timeout", 504],
+  [409, { detail: "spend:conflict" }, "conflict", 409],
+  [409, { detail: "spend:replay" }, "replay", 409],
+  [503, { detail: "spend:stream" }, "stream", 503],
+  [400, { detail: "spend:idempotency" }, "idempotency", 400],
+  [400, { detail: "spend:idempotency_required" }, "idempotency_required", 400],
+  [400, { detail: "spend:request_id_required" }, "request_id_required", 400],
+  [500, { code: "core_error" }, "core_error", 502],
+  [502, { code: "core_unavailable" }, "core_unavailable", 502],
+  [504, { code: "core_timed_out" }, "core_timed_out", 504],
+  [500, { detail: "avatar_build:rig:PrivateError" }, "avatar_build_failed", 502],
+  [502, { detail: "avatar_build:image:PrivateError" }, "avatar_build_failed", 502],
+  [500, { code: "constructor" }, "core_error", 502],
+  [502, { detail: "private unexpected failure" }, "core_error", 502],
+  [404, { detail: "unexpected failure" }, "core_error", 502],
+  [200, { status: "needs_choice" }, "avatar_incomplete", 400],
+  [200, { unexpected: true }, "avatar_unreadable", 502],
+  [200, "not JSON", "avatar_unreadable", 502],
+];
+
+for (const [index, [coreStatus, payload, code, status]] of failures.entries()) {
+  it(`delivers ${code} (${coreStatus} → ${status}, case ${index}) with one safe log`, async (t) => {
+    const input = { ...body, prompt: `A speech by Lin about private topic ${index}` };
+    const { pollId } = avatarSubmission(input.prompt, input.language);
+    const log = t.mock.method(console, "warn", () => {});
+    let now = Date.now();
+    t.mock.method(Date, "now", () => now);
+    t.mock.method(globalThis, "fetch", async (url: string) => {
+      if (url.startsWith("/api/avatars?")) return get(pollId);
       if (url.endsWith("/health")) return Response.json({});
-      calls++;
-      return Response.json({ detail: "avatar_build:rig:PrivateError test-admin-only" }, { status });
+      now += 9400;
+      if (typeof payload === "string") return new Response(payload, { status: coreStatus });
+      return Response.json({
+        ...payload as object, error: `private ${owner.id} ${input.prompt} test-admin-only`,
+      }, { status: coreStatus });
     });
     const first = await post(input);
-    assert.equal(first.status, 502);
-    const error = await first.json();
-    assert.deepEqual(error, { code: "avatar_build_failed", error: "A geração do avatar falhou" });
-    assert.match(apiErrorMessage("en", error), /generation failed/);
-    assert.match(apiErrorMessage("pt-BR", error), /geração do avatar falhou/);
-    const id = avatarSubmission(input.prompt, input.language).pollId;
-    assert.deepEqual(await (await get(id)).json(), error);
+    assert.equal(first.status, status);
+    const message = { code: avatarMessageCode(code) };
+    const error = { code, error: apiErrorMessage("pt-BR", message) };
+    assert.deepEqual(await first.json(), error);
+    for (const locale of ["en", "pt-BR"] as const) {
+      const text = apiErrorMessage(locale, message);
+      assert.ok(text && text !== translate(locale, "requestFailed"));
+      assert.doesNotMatch(text, /Pedido não encontrado|private|test-admin-only|usr_owner|avatar_build:/i);
+    }
+    assert.deepEqual(await readAvatarAttempt(avatarReconnect(pollId)!.path, signal), { failure: code });
     assert.deepEqual(await (await post(input)).json(), error);
-    assert.equal(calls, 1);
-    mock.mock.restore();
-  }
-});
+    assert.deepEqual(log.mock.calls.map((call) => call.arguments), [
+      [JSON.stringify({ coreStatus, code, durationMs: 9400 })],
+    ]);
+  });
+}
 
 it("bounds an uncertain upstream result and never reopens a paid claim, even after timeout", async (t) => {
+  const log = t.mock.method(console, "warn", () => {});
   const input = { ...body, prompt: "A speech by Grace" };
   const { pollId } = avatarSubmission(input.prompt, input.language);
   const calls: string[] = [];
@@ -159,12 +210,17 @@ it("bounds an uncertain upstream result and never reopens a paid claim, even aft
     if (init.method === "POST") throw new TypeError("connection closed");
     return Response.json({}, { status: 404 });
   });
-  assert.equal((await post(input)).status, 504);
+  const first = await post(input);
+  assert.equal(first.status, 502);
+  assert.equal((await first.json()).code, "core_unavailable");
   assert.equal((await get(pollId)).status, 202);
   now += 360_000;
   const timeout = await get(pollId);
-  assert.equal(timeout.status, 504);
-  assert.equal((await timeout.json()).code, "avatar_result_unknown");
+  assert.equal(timeout.status, 502);
+  assert.equal((await timeout.json()).code, "core_unavailable");
+  assert.deepEqual(log.mock.calls.map((call) => call.arguments), [
+    [JSON.stringify({ coreStatus: null, code: "core_unavailable", durationMs: 0 })],
+  ]);
   assert.equal((await post(input)).status, 202);
   assert.deepEqual(calls, [
     "POST https://core.invalid/v1/avatars",

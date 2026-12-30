@@ -1,5 +1,6 @@
 import "server-only";
 import { opaqueUserId } from "./accounts/opaque-user";
+import { avatarFailureCode } from "./avatar-core";
 import { productEnv } from "./product-env";
 import { spendFrame } from "./spend/context";
 
@@ -105,7 +106,6 @@ function failureCode(body: Record<string, unknown>, fallback: string) {
     : null;
   for (const value of [body.code, nested, detail, body.error]) {
     if (typeof value !== "string") continue;
-    if (value.startsWith("avatar_build:")) return "avatar_build_failed";
     const code = value.replace(/^spend:/, "");
     if (spendCodes.has(code)) return code;
     if (coreRejectionCodes[code]) return code;
@@ -116,10 +116,12 @@ function failureCode(body: Record<string, unknown>, fallback: string) {
 
 /** Proxy one JSON call to the core, rewriting file URLs. Network errors become 502. */
 export async function proxyJson(path: string, init?: RequestInit): Promise<Response> {
+  const avatar = path === "/avatars" || (path.startsWith("/avatars/") && path !== "/avatars/plan");
   try {
     const r = await coreFetch(path, init);
     if (!r.ok) {
       const error = await r.json().catch(() => null);
+      if (avatar) return json({ code: avatarFailureCode(error) }, r.status);
       const fallback = r.status === 402 ? "budget" : r.status === 401 ? "credential" : "core_error";
       return json({ error: `Erro do núcleo ${r.status}`, code: failureCode(error ?? {}, fallback) }, r.status);
     }
@@ -141,8 +143,11 @@ export async function proxyJson(path: string, init?: RequestInit): Promise<Respo
     }
     return json(data, r.status);
   } catch (e) {
-    const name = (e as Error).name;
-    if (name === "TimeoutError" || name === "AbortError") return json({ error: "Tempo esgotado", code: "core_timed_out" }, 504);
+    if (avatar && e instanceof SyntaxError) return json(null, 200);
+    const name = (e as Error)?.name;
+    const timeout = name === "TimeoutError" || name === "AbortError";
+    if (avatar) return json({ code: timeout ? "core_timed_out" : "core_unavailable", transportFailure: true }, timeout ? 504 : 502);
+    if (timeout) return json({ error: "Tempo esgotado", code: "core_timed_out" }, 504);
     return json({ error: "Núcleo indisponível", code: "core_unavailable" }, 502);
   }
 }

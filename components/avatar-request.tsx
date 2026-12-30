@@ -4,7 +4,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Check } from "lucide-react";
 import type { AvatarAttempt, AvatarIntent, AvatarPlan, AvatarProgressStage, CharacterView, CoreUsageView } from "@/lib/contract";
 import { addAvatarParticipant, avatarIssues, inferAvatarPlan, pinAvatarParticipant, toggleAvatarParticipant, type AvatarIssue } from "@/lib/avatar-plan";
-import { AVATAR_POLL_KEY, avatarReconnect, readAvatarAttempt, rememberedAvatarPoll, rememberAvatarPoll, submitCoreAvatar } from "@/lib/avatar-core";
+import { AVATAR_POLL_KEY, avatarMessageCode, avatarReconnect, readAvatarAttempt, rememberedAvatarPoll, rememberAvatarPoll, submitCoreAvatar } from "@/lib/avatar-core";
 import { avatarJobFeedback, avatarRunning, emptyAvatarProgress, foldAvatarEvents, type AvatarProgressView } from "@/lib/avatar-progress";
 import { requestAvatarBatch } from "@/lib/api";
 import { AvatarStage } from "@/components/avatar-stage";
@@ -153,7 +153,7 @@ export function AvatarRequest({
         }
         setPending(false);
         if ("failure" in data) {
-          pollFailed(data.failure);
+          pollFailed(avatarMessageCode(data.failure));
           return;
         }
         setAttempt(data);
@@ -283,7 +283,7 @@ export function AvatarRequest({
       }
       if ("failure" in data) {
         window.sessionStorage.removeItem(AVATAR_POLL_KEY);
-        onBlocked(data.failure);
+        onBlocked(avatarMessageCode(data.failure));
         return;
       }
       rememberAvatarPoll(window.sessionStorage, data.requestId);

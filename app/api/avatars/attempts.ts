@@ -10,6 +10,7 @@ export type Build = {
   pollId: string;
   coreId: string;
   startedAt: number;
+  transportFailure?: boolean;
   result?: Result;
 };
 

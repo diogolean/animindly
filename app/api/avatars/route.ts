@@ -43,6 +43,21 @@ function pending(build: Build) {
   return json({ requestId: build.pollId, code: "avatar_pending" }, 202);
 }
 
+/** Log only the original HTTP status and our allowlisted code, once per failed core call. */
+async function avatarResponse(response: Response, ownerId: string, startedAt: number, method: "GET" | "POST") {
+  const payload = await response.json().catch(() => null);
+  const transportFailure = !response.ok && payload?.transportFailure === true;
+  const result = presentCorePayload(response.status, payload, ownerId, method);
+  if ("error" in result.body && result.body.code) {
+    console.warn(JSON.stringify({
+      coreStatus: transportFailure ? null : response.status,
+      code: result.body.code,
+      durationMs: Date.now() - startedAt,
+    }));
+  }
+  return { result, transportFailure };
+}
+
 async function deliver(ownerId: string, result: ReturnType<typeof presentCorePayload>) {
   if ("requestId" in result.body) {
     if (result.body.ownerId !== ownerId) return json(avatarMissBody(), 404);
@@ -63,22 +78,24 @@ export async function GET(req: Request) {
     if (!build) return json(avatarMissBody(), 404);
     const expired = Date.now() - build.startedAt > (maxDuration + 30) * 1000;
     if (!build.result && !expired) return pending(build);
-    if (build.result && build.result.body.code !== "avatar_result_unknown") {
+    if (build.result && !build.transportFailure) {
       return deliver(actor.id, build.result);
     }
     // The upstream response was lost. Only try a read, never reissue generation.
+    const startedAt = Date.now();
     const proxied = await proxyJson(`/avatars/${encodeURIComponent(build.coreId)}`, {
       method: "GET",
       headers: coreUserHeader(actor.id),
     });
-    const payload = await proxied.json().catch(() => null);
-    const presented = presentCorePayload(proxied.status, payload, actor.id);
-    if ("requestId" in presented.body) {
-      await store.finish(build, presented);
-      return deliver(actor.id, presented);
+    const { result, transportFailure } = await avatarResponse(proxied, actor.id, startedAt, "GET");
+    if ("requestId" in result.body) {
+      await store.finish({ ...build, transportFailure: false }, result);
+      return deliver(actor.id, result);
     }
+    if (result.status !== 404 && !transportFailure) return deliver(actor.id, result);
     if (!expired) return pending(build);
-    return deliver(actor.id, presentCorePayload(504, null, actor.id));
+    if (build.result) return deliver(actor.id, build.result);
+    return json({ code: "avatar_result_unknown", error: "Não foi possível confirmar o resultado do avatar" }, 504);
   }
   const found = fileAvatarStore().find(actor.id, requestId);
   if (!found || found.ownerId !== actor.id) return json(avatarMissBody(), 404);
@@ -120,7 +137,7 @@ export async function POST(req: Request) {
     const build = { pollId, coreId: pollId, startedAt: Date.now() };
     if (!await store.claim(build)) {
       const existing = await store.find(pollId);
-      if (existing?.result && existing.result.body.code !== "avatar_result_unknown") {
+      if (existing?.result && !existing.transportFailure) {
         return deliver(actor.id, existing.result);
       }
       return pending(build);
@@ -131,11 +148,11 @@ export async function POST(req: Request) {
       const headers: Record<string, string> = { ...coreUserHeader(actor.id), ...identity };
       const adminToken = productEnv("ADMIN_TOKEN");
       if (adminToken) headers["x-animind-admin"] = adminToken;
+      const startedAt = Date.now();
       const proxied = await proxyJson("/avatars", { method: "POST", headers, body: coreBody });
-      const payload = await proxied.json().catch(() => null);
-      const presented = presentCorePayload(proxied.status, payload, actor.id);
-      await store.finish({ ...build, coreId: identity["x-request-id"] }, presented);
-      return presented;
+      const { result, transportFailure } = await avatarResponse(proxied, actor.id, startedAt, "POST");
+      await store.finish({ ...build, coreId: identity["x-request-id"], transportFailure }, result);
+      return result;
     };
     // The browser can leave as soon as the claim commits. Keep the synchronous API for other clients.
     if (req.headers.get("prefer") === "respond-async") {
