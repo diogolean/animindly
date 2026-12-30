@@ -20,6 +20,8 @@ import { sceneryChoice } from "@/lib/library-pair";
 import { controllerSlots, normalizedAnchors, poseAt, visemePresent, type ControllerSlotId } from "@/lib/puppet-controller";
 import { paritySheet, SHEET_CELL, SHEET_GRID, type ParityGroup, type SheetCategory } from "@/lib/sheet";
 import { hasFullBody, type Framing } from "@/lib/stage-frame";
+import { buildCharacterMatrix, type CharacterMatrix } from "@/lib/character-matrix";
+import { CharacterMatrixBoard } from "@/components/character-matrix";
 
 const SLOT_META: { id: ControllerSlotId; label: MessageKey; testId: string }[] = [
   { id: "front", label: "front", testId: "view-front" },
@@ -58,7 +60,7 @@ const CATEGORY_LABEL: Record<SheetCategory, MessageKey> = {
   lids: "sheetLids",
 };
 
-export function ComposedCharacter({ character, rig }: { character: LibraryCharacter; rig: Character | null }) {
+export function ComposedCharacter({ character, rig, matrix }: { character: LibraryCharacter; rig: Character | null; matrix?: CharacterMatrix | null }) {
   const { t, locale } = useI18n();
   const slots = controllerSlots(character.views, rig);
   const [slotId, setSlotId] = useState<ControllerSlotId>("front");
@@ -331,6 +333,7 @@ export function ComposedCharacter({ character, rig }: { character: LibraryCharac
       </div>
       {missingSides ? <p className="mt-3 text-sm text-muted-foreground" data-testid="missing-sides">{t("missingSides")}</p> : null}
       </div>
+      <CharacterMatrixBoard matrix={matrix ?? buildCharacterMatrix({ characterId: character.id, name: character.name, rig })} />
       <section className="mt-8 bg-black" data-testid="emotion-sheet" data-ground="black">
         <h2 className="text-sm font-medium">{t("emotionSheet")}</h2>
         <p className="mt-1 text-sm text-white/70" data-testid="sheet-review">{t("sheetReview")}</p>

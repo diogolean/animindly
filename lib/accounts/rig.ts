@@ -109,6 +109,37 @@ function viewFromLayers(puppet: Record<string, unknown>): CharacterView | null {
   };
 }
 
+const PROFILE_KEYS = ["profile", "perfil", "side"] as const;
+
+/** Named views from a stored puppet, including profile when that row exists. */
+export function puppetCharacterViews(puppet: unknown): {
+  front: CharacterView | null;
+  left: CharacterView | null;
+  right: CharacterView | null;
+  profile: CharacterView | null;
+} {
+  const record = puppet && typeof puppet === "object" ? (puppet as Record<string, unknown>) : {};
+  const views = record.views && typeof record.views === "object" ? (record.views as Record<string, unknown>) : {};
+  return {
+    front: asView(views.front) ?? viewFromLayers(record),
+    left: firstNamedView(views, [
+      "three-quarter-left",
+      "left",
+      "3-4-left",
+      "3/4-left",
+      "34-left",
+      "three-quarter-esquerda",
+      "esquerda",
+      "three-quarter",
+      "3-4",
+      "3/4",
+      "34",
+    ]),
+    right: firstNamedView(views, ["three-quarter-right", "right", "3-4-right", "3/4-right", "34-right", "three-quarter-direita", "direita"]),
+    profile: firstNamedView(views, PROFILE_KEYS),
+  };
+}
+
 /** Turns a stored puppet.json into the Character the renderer already accepts. */
 export function puppetToRig(character: LibraryCharacter, puppet: unknown): Character {
   const record = puppet && typeof puppet === "object" ? (puppet as Record<string, unknown>) : {};

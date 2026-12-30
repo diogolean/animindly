@@ -56,6 +56,9 @@ function copyView(source: Map<string, PackFile>, factoryView: string, destView: 
     ...(view.expressions ? { expressions: view.expressions } : {}),
     ...(view.eyeRig ? { eyeRig: view.eyeRig } : {}),
     ...(view.fx ? { fx: view.fx } : {}),
+    ...(view.mouthQA ? { mouthQA: view.mouthQA } : {}),
+    ...(view.humanEyes ? { humanEyes: view.humanEyes } : {}),
+    ...(view.headPivot ? { headPivot: view.headPivot } : {}),
   };
 }
 
@@ -85,10 +88,12 @@ function convertOne(files: PackFile[], options: { name: string; profileOnly?: bo
   if (emotion) out.push({ path: "emotion-sheet.png", bytes: emotion.bytes });
   const persona = source.get("persona.txt");
   if (persona) out.push({ path: "persona.txt", bytes: persona.bytes });
+  const character = parseJson(source.get("character.json"));
   const puppet = {
     name: options.name,
     views,
     emotionSheet: emotion ? "emotion-sheet.png" : undefined,
+    ...(character?.qa ? { qa: character.qa } : {}),
   };
   out.unshift({ path: "puppet.json", bytes: Buffer.from(JSON.stringify(puppet, null, 2)) });
   return out;
@@ -130,11 +135,13 @@ function assembleNewton(files: PackFile[], root: string): PackFile[] {
     path: "persona.txt",
     bytes: Buffer.from("https://en.wikiquote.org/wiki/Isaac_Newton\n"),
   });
+  const character = parseJson(frontMap.get("character.json")) ?? parseJson(threeMap.get("character.json"));
   const puppet = {
     name: "Isaac Newton",
     personaSheetRef: "https://en.wikiquote.org/wiki/Isaac_Newton",
     views,
     emotionSheet: emotion ? "emotion-sheet.png" : undefined,
+    ...(character?.qa ? { qa: character.qa } : {}),
   };
   out.unshift({ path: "puppet.json", bytes: Buffer.from(JSON.stringify(puppet, null, 2)) });
   return out;
