@@ -62,6 +62,10 @@ function eyeRigOf(value: unknown): RigView["eyeRig"] {
   return x === null || y === null ? null : { maxShift: [x, y] };
 }
 
+function present(dir: string | undefined): dir is string {
+  return Boolean(dir && existsSync(/* turbopackIgnore: true */ dir));
+}
+
 function puppetsRoots(): string[] {
   const roots = [
     process.env.ANIMIND_PUPPETS_DIR,
@@ -69,10 +73,10 @@ function puppetsRoots(): string[] {
     "/tmp/newton-pack/assets/puppets",
     "/tmp/einstein-p26/assets/puppets",
     "/tmp/matrix-out",
-    path.join(process.cwd(), "public/rig-preview"),
-    path.join(process.cwd(), "private/characters"),
+    path.join(/* turbopackIgnore: true */ process.cwd(), "public/rig-preview"),
+    path.join(/* turbopackIgnore: true */ process.cwd(), "private/characters"),
   ];
-  return roots.filter((root): root is string => Boolean(root && existsSync(root)));
+  return roots.filter(present);
 }
 
 function foldersFor(id: string): string[] {
@@ -221,8 +225,8 @@ export function readStandardMatrix(id: string): MatrixRecord | null {
 
 export function listMatrixIds(): string[] {
   const ids = new Set<string>();
-  const matrixDir = path.join(process.cwd(), "private/matrix");
-  if (existsSync(matrixDir)) {
+  const matrixDir = path.join(/* turbopackIgnore: true */ process.cwd(), "private/matrix");
+  if (existsSync(/* turbopackIgnore: true */ matrixDir)) {
     for (const name of readdirSync(matrixDir)) {
       if (!name.endsWith(".json")) continue;
       const id = name.slice(0, -5);
@@ -230,7 +234,7 @@ export function listMatrixIds(): string[] {
     }
   }
   for (const root of matrixDirs()) {
-    if (!existsSync(root)) continue;
+    if (!existsSync(/* turbopackIgnore: true */ root)) continue;
     for (const name of readdirSync(root)) {
       const id = name.replaceAll("-", "_");
       if (!isMatrixId(id) || ids.has(id)) continue;
