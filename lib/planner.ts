@@ -62,7 +62,7 @@ export function inferLanguage(prompt: string): LanguageCode {
 
 function inferGender(name: string, prompt: string): VoiceGender {
   const text = fold(`${name} ${prompt}`);
-  return /\b(mulher|menina|garota|rainha|mae|avo|feminina|female|woman|girl|maria|luna|ana|eva)\b/.test(text) ? "female" : "male";
+  return /\b(mulher|menina|garota|rainha|mae|avo|feminina|female|woman|girl|maria|marie|curie|luna|ana|eva)\b/.test(text) ? "female" : "male";
 }
 
 export function inferCreationPlan(rawPrompt: string, requestedLanguage?: LanguageCode): CreationPlan {
