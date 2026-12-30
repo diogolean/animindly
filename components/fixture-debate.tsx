@@ -96,8 +96,8 @@ export function FixtureDebate({
       {script && script.lines.length === 0 ? <p data-testid="fixture-debate-empty" className="mt-3">{t("debateFixtureEmpty")}</p> : null}
       {script && script.lines.length > 0 ? (
         <ol className="mt-3 space-y-3">
-          {script.lines.map((line) => (
-            <li key={`${line.speaker}-${line.name}`} data-testid="fixture-debate-line">
+          {script.lines.map((line, index) => (
+            <li key={`${line.speaker}-${index}-${line.name}`} data-testid="fixture-debate-line">
               <p className="font-medium">{line.name}</p>
               {line.text ? (
                 <>

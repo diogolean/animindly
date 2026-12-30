@@ -56,6 +56,10 @@ describe("my characters chrome follows the locale", () => {
     assert.equal(translate("pt-BR", "noFrontView"), "Sem vista frontal");
     assert.equal(translate("en", "approvedCatalog"), "Approved catalog");
     assert.equal(translate("pt-BR", "approvedCatalog"), "Catálogo aprovado");
+    assert.equal(translate("en", "notGenerated"), "Not generated yet");
+    assert.equal(translate("pt-BR", "notGenerated"), "Ainda não gerado");
+    assert.equal(translate("en", "projects"), "Projects");
+    assert.equal(translate("pt-BR", "projects"), "Projetos");
     assert.equal(translate("en", "importFolder"), "Import a folder");
     assert.equal(translate("pt-BR", "importFolder"), "Importar pasta");
     assert.equal(translate("en", "charactersEmpty").includes("Nenhum personagem"), false);
@@ -103,6 +107,8 @@ describe("composer is not a page", () => {
       "app/biblioteca/page.tsx",
       "app/characters/page.tsx",
       "app/characters/[id]/page.tsx",
+      "app/projects/page.tsx",
+      "app/projects/[id]/page.tsx",
       "app/login/page.tsx",
       "app/admin/gastos/page.tsx",
       "app/layout.tsx",
