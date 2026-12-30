@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { beforeEach, it } from "node:test";
+import { it, type TestContext } from "node:test";
 import { generateEpisode } from "../lib/episode";
 import { inferCreationPlan } from "../lib/planner";
 import { runWithSpend } from "../lib/spend/context";
@@ -25,7 +25,7 @@ stub("../lib/accounts/http", {
 const { POST, maxDuration } = load("../app/api/characters/route") as typeof import("../app/api/characters/route");
 const { proxyJson } = load("../lib/core") as typeof import("../lib/core");
 
-beforeEach((t) => {
+function setup(t: TestContext) {
   const dir = mkdtempSync(path.join(tmpdir(), "character-timeout-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   delete process.env.DATABASE_URL;
@@ -52,9 +52,10 @@ beforeEach((t) => {
     setTimeout(() => controller.abort(new DOMException("deadline", "TimeoutError")), ms);
     return controller.signal;
   });
-});
+}
 
 it("keeps the browser progress callback, core call and reservation live for a 200s build", async (t) => {
+  setup(t);
   assert.equal(maxDuration, 300);
   const controller = new AbortController();
   const events: string[] = [];
@@ -94,6 +95,7 @@ it("keeps the browser progress callback, core call and reservation live for a 20
 });
 
 it("times out at 285s without a second call or a second spend hold", async (t) => {
+  setup(t);
   const core = t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
     t.mock.timers.tick(284_999);
     if (init.signal!.aborted) return Response.json({ detail: "too early" }, { status: 500 });
@@ -115,6 +117,7 @@ it("times out at 285s without a second call or a second spend hold", async (t) =
 });
 
 it("keeps the configured deadline for other operations and character reads", async (t) => {
+  setup(t);
   t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
     t.mock.timers.tick(119_999);
     if (init.signal!.aborted) return Response.json({}, { status: 500 });
@@ -131,6 +134,7 @@ it("keeps the configured deadline for other operations and character reads", asy
 });
 
 it("preserves the timeout code when the character core itself returns 504", async (t) => {
+  setup(t);
   const core = t.mock.method(globalThis, "fetch", async () => Response.json({ detail: "spend:timeout" }, { status: 504 }));
   const result = await runWithSpend({ timeoutMs: 120_000, maxRetries: 2, retries: 0, noteRetry() {} },
     () => proxyJson("/characters", { method: "POST" }));
