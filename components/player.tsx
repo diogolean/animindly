@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import type { RenderResult } from "@/lib/contract";
 import { drawFrame, H, loadImages, pickMime, synthTrack, trackFromUrl, VH, VW, W, type Images, type Track } from "@/lib/engine";
 import { Button } from "@/components/ui/button";
+import { useI18n } from "@/components/locale";
 
 /** A still that is never the fade-to-black tail: the middle of the last spoken line. */
 export function posterMs(r: RenderResult) {
@@ -12,13 +13,15 @@ export function posterMs(r: RenderResult) {
   return last ? (last.startMs + last.endMs) / 2 : r.durationMs / 2;
 }
 
-export function Player({ result, audioCtx, fileName }: { result: RenderResult; audioCtx: AudioContext; fileName: string }) {
+export function Player({ result, audioCtx: suppliedAudio, fileName }: { result: RenderResult; audioCtx?: AudioContext; fileName: string }) {
+  const { t } = useI18n();
+  const [playbackError, setPlaybackError] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
   const vertical = result.format === "9:16";
   const [state, setState] = useState<"loading" | "recording" | "ready" | "playing">("loading");
   const [progress, setProgress] = useState(0);
   const [video, setVideo] = useState<{ url: string; ext: string } | null>(null);
-  const assets = useRef<{ img: Images; track: Track } | null>(null);
+  const assets = useRef<{ img: Images; track: Track; audioCtx: AudioContext } | null>(null);
   const raf = useRef(0);
 
   const run = useCallback(
@@ -26,6 +29,7 @@ export function Player({ result, audioCtx, fileName }: { result: RenderResult; a
       const a = assets.current;
       const cv = canvas.current;
       if (!a || !cv) return;
+      const { audioCtx } = a;
       const g = cv.getContext("2d")!;
       cancelAnimationFrame(raf.current);
       const src = audioCtx.createBufferSource();
@@ -65,19 +69,20 @@ export function Player({ result, audioCtx, fileName }: { result: RenderResult; a
       };
       loop();
     },
-    [audioCtx, result],
+    [result],
   );
 
   const coreVideo = result.videoUrl;
 
   useEffect(() => {
     if (coreVideo) return;
+    const audioCtx = suppliedAudio ?? new AudioContext();
     let alive = true;
     (async () => {
       const img = await loadImages(result.characters);
       const track = result.audioUrl ? await trackFromUrl(audioCtx, result.audioUrl, result) : synthTrack(audioCtx, result);
       if (!alive) return;
-      assets.current = { img, track };
+      assets.current = { img, track, audioCtx };
       drawFrame(canvas.current!.getContext("2d")!, result, img, track, 0);
       await audioCtx.resume().catch(() => {});
       run(true);
@@ -85,8 +90,9 @@ export function Player({ result, audioCtx, fileName }: { result: RenderResult; a
     return () => {
       alive = false;
       cancelAnimationFrame(raf.current);
+      if (!suppliedAudio) void audioCtx.close();
     };
-  }, [result, audioCtx, run, coreVideo]);
+  }, [result, suppliedAudio, run, coreVideo]);
 
   if (coreVideo) {
     return (
@@ -98,16 +104,19 @@ export function Player({ result, audioCtx, fileName }: { result: RenderResult; a
           autoPlay
           playsInline
           preload="auto"
+          onError={() => setPlaybackError(true)}
+          onCanPlay={() => setPlaybackError(false)}
           className={vertical ? "mx-auto aspect-[9/16] w-full max-w-xs rounded-2xl bg-black" : "aspect-video w-full rounded-2xl bg-black"}
         />
+        {playbackError ? <p role="alert" className="text-sm text-amber-300">{t("playbackError")}</p> : null}
         <div className="flex items-center justify-center gap-2">
           <a
             data-testid="download-core"
             href={coreVideo}
             download={`${fileName}-hd.mp4`}
-            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-foreground px-4 text-sm font-medium text-background transition-opacity hover:opacity-90"
+            className="inline-flex min-h-11 items-center gap-2 rounded-full bg-foreground px-5 text-sm font-medium text-background transition-opacity hover:opacity-90"
           >
-            <Film className="size-3.5" /> MP4 do núcleo
+            <Film className="size-4" /> {t("downloadMp4")}
           </a>
         </div>
       </motion.div>
@@ -150,16 +159,6 @@ export function Player({ result, audioCtx, fileName }: { result: RenderResult; a
           <span data-testid="download-pending" className="inline-flex h-8 items-center gap-1.5 px-4 text-sm text-muted-foreground tabular-nums">
             <Loader2 className="size-3.5 animate-spin" /> {state === "recording" ? `${Math.round(progress * 100)}%` : "Preparando"}
           </span>
-        )}
-        {result.videoUrl && (
-          <a
-            data-testid="download-core"
-            href={result.videoUrl}
-            download={`${fileName}-hd.mp4`}
-            className="inline-flex h-8 items-center gap-1.5 rounded-full border px-4 text-sm font-medium transition-colors hover:bg-muted"
-          >
-            <Film className="size-3.5" /> MP4 do núcleo
-          </a>
         )}
       </div>
     </motion.div>

@@ -13,34 +13,29 @@ const titleCase = (value: string) =>
     .slice(0, 60)
     .replace(/(^|\s)\p{L}/gu, (letter) => letter.toUpperCase());
 
-function inferMode(prompt: string): CreationMode {
+function inferMode(prompt: string, names: string[]): CreationMode {
   const text = fold(prompt);
-  if (/\b(debate|debates|debatem|debatendo|debater|versus|confronto)\b/.test(text)) return "debate";
-  if (/\b(conversa|conversando|dialogo|entrevista|entre)\b/.test(text)) return "dialogue";
+  if (/\b(monologue|monologo)\b/.test(text)) return "monologue";
+  if (/\b(debate|debates|debatem|debatendo|debater|debating|vs|versus|contra|confronto)\b/.test(text)) return "debate";
+  if (names.length > 1 || /\b(conversa|conversando|dialogo|entrevista|dialogue|conversation|interview|(?:two|2) (?:characters|people|speakers)|(?:dois|duas|2) (?:personagens|pessoas))\b/.test(text)) return "dialogue";
   return "monologue";
 }
 
-function namedCharacters(prompt: string, mode: CreationMode): string[] {
-  const debatePair = prompt.match(/^(.+?)\s+(?:and|e)\s+(.+?)\s+(?:debate|debates|debatem|debatendo)\b/i);
-  if (debatePair) return [titleCase(debatePair[1]), titleCase(debatePair[2])].filter(Boolean);
-
-  const between = prompt.match(
-    /\b(?:entre|between)\s+(.+?)\s+(?:e|and)\s+(.+?)(?=\s+(?:debatendo|conversando|dialogando|discutindo|falando|debating|talking|speaking|sobre|about|que|numa?|em|on|in)\b|[,.!?]|$)/i,
-  );
-  if (between) return [titleCase(between[1]), titleCase(between[2])].filter(Boolean);
-
-  const withPair = prompt.match(
-    /\b(?:conversa|dialogo|debate)\s+(?:de\s+)?(.+?)\s+(?:com|e|versus)\s+(.+?)(?=\s+(?:sobre|debatendo|discutindo|em)\b|[,.!?]|$)/i,
-  );
-  if (withPair) return [titleCase(withPair[1]), titleCase(withPair[2])].filter(Boolean);
-
-  const solo = prompt.match(/^(.+?)\s+(?:fala|explica|ensina|conta|reflete|explains|explain|teaches|teach|talks|talk|says|say)\b/i);
-  if (solo) return [titleCase(solo[1])];
-  return [];
+function namedCharacters(prompt: string): string[] {
+  // Split the cast before the topic so "Ada explains sound and light" stays solo.
+  const prefix = /^(?:(?:create|write|make|crie|escreva)\s+)?(?:(?:a|um|uma)\s+)?(?:debate|conversa|di[aá]logo|conversation|dialogue|monologue|mon[oó]logo|(?:two|2) characters|dois personagens)\b[:\s-]*(?:(?:between|entre|with|com|de|do|da|by|from|of)\s+)?/i;
+  const subject = prompt.replace(prefix, "").replace(/^.*?\b(?:between|entre)\s+/i, "");
+  const cast = subject.split(/\b(?:sobre|about|on|in|em|debatendo|debatem|debating|discutindo|discutem|discuss(?:ing)?|conversando|conversam|falando|fala|explica|ensina|conta|reflete|explains?|teaches|teach|talks?|talking|speaking|says?|gives|monologue|mon[oó]logo)\b|[,:;!?]/i, 1)[0].trim();
+  const pair = cast.replace(/\s+debates?\b.*$/i, "").split(/\s+(?:and|e|versus|vs\.?|contra|com|with|&)\s+/i);
+  if (pair.length > 1) return pair.slice(0, 2).map(titleCase).filter(Boolean);
+  const debate = cast.match(/^(.+?)\s+debates?\s+(.+)$/i);
+  if (debate) return [titleCase(debate[1]), titleCase(debate[2])];
+  if (!cast || /^(?:(?:two|2) (?:people|speakers|characters)|(?:dois|duas|2) (?:personagens|pessoas))$/i.test(cast)) return [];
+  return [titleCase(cast.replace(/[.]+$/, ""))].filter(Boolean);
 }
 
 function inferTopic(prompt: string): string {
-  const match = prompt.match(/\b(?:sobre|debatendo|discutindo|explicando)\s+(.+?)[.!?]*$/i);
+  const match = prompt.match(/\b(?:sobre|about|on|debatendo|discutindo|explicando|discuss|explains?)\s+(.+?)[.!?]*$/i);
   return (match?.[1] ?? prompt).trim().slice(0, 160);
 }
 
@@ -72,11 +67,12 @@ function inferGender(name: string, prompt: string): VoiceGender {
 export function inferCreationPlan(rawPrompt: string, requestedLanguage?: LanguageCode): CreationPlan {
   const prompt = rawPrompt.trim().replace(/\s+/g, " ").slice(0, 1200);
   const language = requestedLanguage ?? inferLanguage(prompt);
-  const mode = inferMode(prompt);
-  const names = namedCharacters(prompt, mode);
-  const cast = names.length ? names : language === "pt-BR"
+  const names = namedCharacters(prompt);
+  const mode = inferMode(prompt, names);
+  const defaults = language === "pt-BR"
     ? (mode === "monologue" ? ["Personagem principal"] : ["Personagem 1", "Personagem 2"])
     : (mode === "monologue" ? ["Main character"] : ["Character 1", "Character 2"]);
+  const cast = defaults.map((fallback, index) => names[index] || fallback);
   const sheets = cast.map((name) => fixturePersona(name));
   const personaSheets = sheets.filter((sheet) => sheet.found);
   const characters: CreationPlanCharacter[] = cast.map((name, index) => {
@@ -89,7 +85,7 @@ export function inferCreationPlan(rawPrompt: string, requestedLanguage?: Languag
     return {
       name,
       prompt: directed.slice(0, 600),
-      gender: inferGender(name, prompt),
+      gender: inferGender(name, cast.length === 1 ? prompt : ""),
     };
   });
   const topic = inferTopic(prompt);
@@ -109,7 +105,7 @@ export function inferCreationPlan(rawPrompt: string, requestedLanguage?: Languag
     tone: automatic.tone,
     objective: mode === "debate" ? "debater" : automatic.objective,
     artStyle: automatic.artStyle,
-    characterType: "stick",
+    characterType: "illustrated",
     scenarioRequest: automatic.scenarioRequest,
     scenarioLabel: automatic.scenarioLabel,
     duration: automatic.duration,

@@ -26,12 +26,14 @@ import type {
   VideoFormat,
 } from "@/lib/contract";
 import type { LibraryCharacter } from "@/lib/accounts/types";
-import { HEALTH_EVENT, createCharacter, createPreview, getTones, getVoices, planCreation, resolveScenario, startRender, waitJob } from "@/lib/api";
+import { HEALTH_EVENT, getTones, getVoices, planCreation } from "@/lib/api";
+import { episodeStage, generateEpisode } from "@/lib/episode";
 import { previewFromCharacter, stickPreview } from "@/lib/character-preview";
 import { captureGeneration } from "@/lib/library-capture";
 import { normalizeToneCatalog } from "@/lib/tones";
 import { fallbackVoiceCatalog } from "@/lib/voices";
 import { loadDraft, saveDraft } from "@/lib/draft";
+import { inferCreationPlan } from "@/lib/planner";
 import { track } from "@/lib/analytics-client";
 import type { PublicUser } from "@/lib/accounts/types";
 import { useI18n } from "@/components/locale";
@@ -80,8 +82,6 @@ const SCENARIO_PROMPTS = {
   agora: { label: "Ágora", prompt: "ágora clássica com colunas gregas" },
 } as const;
 
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
 function showPreview(current: CharacterPreview[], next: CharacterPreview) {
   const existing = current.find((item) => item.index === next.index);
   // A finished core cut-out is never replaced by the local silhouette.
@@ -96,16 +96,21 @@ export function CreationStudio() {
   const searchParams = useSearchParams();
   const libraryId = searchParams.get("library");
   const libraryIntent = searchParams.get("intent") === "debate" ? "debate" : libraryId ? "video" : null;
+  return <Studio key={`${libraryId}:${libraryIntent}`} libraryId={libraryId} libraryIntent={libraryIntent} />;
+}
+
+function Studio({ libraryId, libraryIntent }: { libraryId: string | null; libraryIntent: "video" | "debate" | null }) {
   const libraryRigRef = useRef<Character | null>(null);
-  const hadLibrary = useRef(false);
+  const [draft] = useState(() => libraryId ? null : loadDraft());
   const [libraryCharacter, setLibraryCharacter] = useState<LibraryCharacter | null>(null);
-  const [prompt, setPrompt] = useState("");
+  const [prompt, setPrompt] = useState(draft?.prompt ?? "");
   const [automatic, setAutomatic] = useState(true);
-  const [plan, setPlan] = useState<CreationPlan | null>(null);
+  const [plan, setPlan] = useState<CreationPlan | null>(() => draft?.prompt.trim() ? inferCreationPlan(draft.prompt) : null);
   const [personaSheets, setPersonaSheets] = useState<{ key: string; sheets: ScreenSheet[]; missing: string[] }>({ key: "", sheets: [], missing: [] });
   const [planning, setPlanning] = useState(false);
   const [editing, setEditing] = useState<PlanField | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [avatarOpen, setAvatarOpen] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const planTicket = useRef(0);
   const [tones, setTones] = useState<ToneOption[]>(normalizeToneCatalog().tones);
@@ -121,7 +126,7 @@ export function CreationStudio() {
   const [manualScenarioPrompt, setManualScenarioPrompt] = useState("");
   const [manualDuration, setManualDuration] = useState<30 | 60 | 90>(60);
   const [manualLanguage, setManualLanguage] = useState<LanguageCode>("en-US");
-  const [format, setFormat] = useState<VideoFormat>("16:9");
+  const [format, setFormat] = useState<VideoFormat>(draft?.format ?? "16:9");
   const [viewer, setViewer] = useState<PublicUser | null>(null);
   const [loginOpen, setLoginOpen] = useState(false);
   const [loginReason, setLoginReason] = useState<"create" | "avatar">("create");
@@ -129,15 +134,16 @@ export function CreationStudio() {
   const { locale, t } = useI18n();
 
   const [rendering, setRendering] = useState(false);
+  const generation = useRef<AbortController | null>(null);
   const [status, setStatus] = useState("");
   const [blockCode, setBlockCode] = useState("");
-  const [progress, setProgress] = useState(0);
-  const [audio, setAudio] = useState<AudioContext | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
   const [result, setResult] = useState<RenderResult | null>(null);
   const [scenarioResolution, setScenarioResolution] = useState<ScenarioResolution | null>(null);
   const [progressivePreviews, setProgressivePreviews] = useState<CharacterPreview[]>([]);
   const [streamScenario, setStreamScenario] = useState<string | null>(null);
   const streamRef = useRef<HTMLDivElement>(null);
+  const outputRef = useRef<HTMLElement>(null);
   const currentLanguage = automatic ? plan?.language ?? "en-US" : manualLanguage;
   const [voiceCatalog, setVoiceCatalog] = useState<VoiceCatalog>(fallbackVoiceCatalog("en-US"));
 
@@ -150,16 +156,10 @@ export function CreationStudio() {
       })
       .then(setViewer)
       .catch(() => setViewer(null));
-    if (!libraryId) {
-      const draft = loadDraft();
-      if (draft) {
-        setPrompt(draft.prompt);
-        setFormat(draft.format);
-      }
-    }
     getTones().then((catalog) => setTones(catalog.tones)).catch(() => {});
     return () => {
       if (timer.current) clearTimeout(timer.current);
+      generation.current?.abort();
     };
   }, []);
 
@@ -206,19 +206,7 @@ export function CreationStudio() {
   }, [sheetNames, sheetLanguage, plan]);
 
   useEffect(() => {
-    if (!libraryId) {
-      if (hadLibrary.current) {
-        hadLibrary.current = false;
-        setLibraryCharacter(null);
-        libraryRigRef.current = null;
-        setPrompt("");
-        setAutomatic(true);
-        setDetailsOpen(false);
-        setPlan(null);
-      }
-      return;
-    }
-    hadLibrary.current = true;
+    if (!libraryId) return;
     let cancelled = false;
     fetch(`/api/library/${encodeURIComponent(libraryId)}`, { cache: "no-store" })
       .then(async (response) => {
@@ -250,19 +238,20 @@ export function CreationStudio() {
     return () => {
       cancelled = true;
     };
-  }, [libraryId, libraryIntent, locale]);
+  }, [libraryId, libraryIntent, locale, t]);
 
   useEffect(() => {
-    if (rendering && progressivePreviews.length === 1)
-      requestAnimationFrame(() => streamRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }));
-  }, [rendering, progressivePreviews.length]);
+    const target = rendering ? streamRef.current : result ? outputRef.current : null;
+    target?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [rendering, result]);
 
   const requestPlan = (value: string, language: LanguageCode | null = null) => {
     if (timer.current) clearTimeout(timer.current);
     const ticket = ++planTicket.current;
+    setPlan(null);
+    setBlockCode("");
     const clean = value.trim();
     if (!clean) {
-      setPlan(null);
       setPlanning(false);
       return;
     }
@@ -345,99 +334,46 @@ export function CreationStudio() {
   const updatePlan = (patch: Partial<CreationPlan>) => setPlan((current) => current ? { ...current, ...patch } : current);
 
   async function generate() {
-    if (!activePlan || !valid) return;
-    const context = audio ?? new AudioContext();
-    if (!audio) setAudio(context);
+    if (!activePlan || !valid || generation.current) return;
+    const controller = new AbortController();
+    generation.current = controller;
     setRendering(true);
+    setBlockCode("");
     setResult(null);
     setScenarioResolution(null);
     setStreamScenario(null);
-    setProgress(0);
+    setProgress(null);
     const drafts = activePlan.mode === "monologue" ? activePlan.characters.slice(0, 1) : activePlan.characters;
-    setProgressivePreviews([stickPreview(drafts[0], 0, "loading")]);
+    setProgressivePreviews([]);
     try {
-      const previewFlow = (async () => {
-        for (let index = 0; index < drafts.length; index++) {
-          if (index > 0) {
-            await wait(850);
-            setProgressivePreviews((current) => showPreview(current, stickPreview(drafts[index], index, "loading")));
-          }
-          const preview = await createPreview({
-            character: drafts[index],
-            characterType: activePlan.characterType,
-            artStyle: activePlan.artStyle,
-            language: activePlan.language,
-            index,
-          }).catch(() => null);
-          // Only the explicit mock fallback may draw a local SVG. The core has no SVG preview.
-          if (preview?.source === "local") setProgressivePreviews((current) => showPreview(current, preview));
-        }
-      })();
-      const availableVoices = await getVoices(activePlan.language).catch(() => fallbackVoiceCatalog(activePlan.language));
-      setVoiceCatalog(availableVoices);
-      const cast: Character[] = [];
-      for (let index = 0; index < drafts.length; index++) {
-        setStatus(fill(t("statusCreating"), { name: drafts[index].name, n: index + 1, total: drafts.length }));
-        if (index === 0 && libraryRigRef.current) {
-          const character = { ...libraryRigRef.current, name: drafts[index].name.trim() || libraryRigRef.current.name };
-          cast.push(character);
-          const cutout = previewFromCharacter(character, index);
-          if (cutout) setProgressivePreviews((current) => showPreview(current, cutout));
-          continue;
-        }
-        const character = await createCharacter({
-          name: drafts[index].name.trim(),
-          source: { kind: "prompt", prompt: drafts[index].prompt.trim() },
-          characterType: activePlan.characterType,
-          artStyle: activePlan.artStyle,
-          ...(drafts[index].gender ? { gender: drafts[index].gender } : {}),
-          ...(drafts[index].voiceId ? { voiceId: drafts[index].voiceId } : {}),
-        });
-        cast.push(character);
-        const cutout = previewFromCharacter(character, index);
-        if (cutout) setProgressivePreviews((current) => showPreview(current, cutout));
-        if (character.generator === "mock" && character.generatorNote) window.dispatchEvent(new Event(HEALTH_EVENT));
-      }
-      await previewFlow;
-      setStatus(t("statusScene"));
-      const scenario = await resolveScenario(activePlan.scenarioRequest);
-      setStatus(t("statusWriting"));
-      const template = activePlan.mode === "monologue" ? (activePlan.objective === "ensinar" ? "lesson" : "solo") : "debate";
-      const voiceIndex = { male: 0, female: 0 };
-      const voices = drafts.map((character) => {
-        const gender = character.gender ?? "male";
-        const matching = availableVoices.voices.filter((voice) => voice.gender === gender);
-        const explicit = matching.find((voice) => voice.id === character.voiceId);
-        const picked = explicit ?? matching[voiceIndex[gender]++ % Math.max(1, matching.length)] ?? availableVoices.voices[0];
-        return { voice: picked.id, label: picked.label, auto: !explicit };
-      });
-      const job = await startRender({
-        characters: cast,
-        template,
-        scenario: scenario.scenario,
-        scenarioRequest: activePlan.scenarioRequest,
-        topic: activePlan.topic,
-        scriptPrompt: activePlan.prompt,
-        tone: activePlan.tone,
-        objective: activePlan.objective,
-        narrative: activePlan.mode === "debate" ? "debate" : activePlan.mode === "dialogue" ? "historia" : activePlan.objective === "ensinar" ? "aula" : "direto",
-        targetDurationSec: activePlan.duration,
-        configurationSource: automatic ? "automatic" : "manual",
-        language: activePlan.language,
-        voices,
+      const done = await generateEpisode({
+        plan: activePlan,
         format,
-        personaMode: "quick",
-        style: activePlan.artStyle,
+        automatic,
+        libraryRig: libraryRigRef.current,
+        catalog: voiceCatalog.voices[0]?.language === activePlan.language ? voiceCatalog : fallbackVoiceCatalog(activePlan.language),
+        signal: controller.signal,
+        onCharacter(index, character) {
+          setStatus(fill(t("statusCreating"), { name: drafts[index].name, n: index + 1, total: drafts.length }));
+          const preview = (character && previewFromCharacter(character, index))
+            ?? stickPreview(drafts[index], index, character?.id.startsWith("mock_") ? "local" : "loading");
+          setProgressivePreviews((current) => showPreview(current, preview));
+        },
+        onScene(scene) {
+          setStatus(t(scene ? "statusWriting" : "statusScene"));
+          if (!scene) return;
+          setScenarioResolution(scene);
+          setStreamScenario(scenarioDisplay(locale, SCENARIO_PROMPTS[scene.scenario].label));
+        },
+        onJob(job) {
+          const fraction = Math.max(0, Math.min(job.progress || 0, 1));
+          setProgress(fraction);
+          setStatus(fill(t(episodeStage(job)), { percent: Math.round(fraction * 100) }));
+        },
       });
-      setScenarioResolution(scenario);
-      setStreamScenario(scenarioDisplay(locale, scenario.scenario === "agora" ? "Ágora" : activePlan.scenarioLabel));
-      const done = await waitJob(job.id, (state) => {
-        setProgress(state.progress);
-        setStatus(fill(t("statusRendering"), { percent: Math.round(state.progress * 100) }));
-      });
-      setResult(done.result!);
+      setResult(done.result);
       setStatus("");
-      const items = captureGeneration({ jobId: done.id, libraryCharacterId: libraryCharacter?.id, result: done.result! });
+      const items = captureGeneration({ jobId: done.id, libraryCharacterId: libraryCharacter?.id, result: done.result });
       if (items.length) {
         void fetch("/api/library/catalog", {
           method: "POST",
@@ -447,22 +383,22 @@ export function CreationStudio() {
       }
       window.dispatchEvent(new Event(HEALTH_EVENT));
     } catch (error) {
+      if (controller.signal.aborted) return;
       const message = apiErrorMessage(locale, error);
       toast.error(message);
       const code = error && typeof error === "object" && "code" in error ? String((error as { code?: unknown }).code ?? "") : "";
       setBlockCode(code || "request");
       setStatus("");
-      setProgressivePreviews((current) =>
-        current.map((item) => (item.source === "loading" ? stickPreview({ name: item.name }, item.index, "local") : item)),
-      );
     } finally {
+      generation.current = null;
       setRendering(false);
     }
   }
 
   return (
-    <div className="mx-auto w-full min-w-0 max-w-5xl flex-1 px-5 pt-8 pb-16 landscape:pt-4 sm:px-8 sm:pt-[16vh]">
+    <div className="mx-auto w-full min-w-0 max-w-5xl flex-1 px-5 pt-8 pb-16 [overflow-wrap:anywhere] landscape:pt-4 sm:px-8 sm:pt-[12vh]">
       <section className="mx-auto max-w-3xl">
+        <h1 className="mb-2 text-3xl font-medium tracking-tight">{t("episodeTitle")}</h1>
         <p data-testid="home-lead" className="mb-4 max-w-xl text-sm leading-relaxed text-muted-foreground">{t("homeLead")}</p>
         {libraryCharacter ? (
           <p data-testid="library-character" className="mb-4 text-sm text-muted-foreground">
@@ -473,10 +409,11 @@ export function CreationStudio() {
               : ""}
           </p>
         ) : null}
-        <div className="rounded-[2rem] border border-white/10 bg-white/[0.025] p-3 shadow-2xl shadow-black/20 sm:p-4">
+        <fieldset disabled={rendering} className="min-w-0 rounded-[2rem] border border-white/10 bg-white/[0.025] p-3 shadow-2xl shadow-black/20 sm:p-4">
           <textarea
             autoFocus
             data-testid="creation-prompt"
+            aria-label={t("episodeTitle")}
             value={prompt}
             onChange={(event) => {
               setPrompt(event.target.value);
@@ -528,7 +465,7 @@ export function CreationStudio() {
               <button
                 type="button"
                 data-testid="generate"
-                disabled={!valid || rendering}
+                disabled={!valid || rendering || (automatic && planning)}
                 onClick={() => {
                   saveDraft(prompt, format);
                   if (!viewer) {
@@ -551,27 +488,28 @@ export function CreationStudio() {
                 className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white px-5 text-sm font-medium text-black transition hover:bg-white/90 disabled:cursor-not-allowed disabled:opacity-25"
               >
                 {rendering ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
-                {rendering ? t("creating") : t("create")}
+                {rendering ? t("creating") : t("generateEpisode")}
               </button>
             </div>
           </div>
-        </div>
-        <AvatarRequest
-          prompt={prompt}
-          pinnedName={libraryCharacter?.name ?? null}
-          viewer={viewer}
-          awaitingSignIn={awaitingSignIn}
-          onNeedLogin={() => {
-            saveDraft(prompt, format);
-            setAwaitingSignIn(true);
-            setLoginReason("avatar");
-            setLoginOpen(true);
-          }}
-          onBlocked={(code) => {
-            setBlockCode(code);
-            toast.error(apiErrorMessage(locale, { code }));
-          }}
-        />
+        </fieldset>
+        {automatic && (planning || plan) ? (
+          <p data-testid="episode-cast" className="mt-4 text-sm font-medium" role="status">
+            {planning || !plan ? t("understanding") : `${t(MODE_COPY[plan.mode].label)} · ${plan.characters.map(({ name }) => name).join(" + ")} · ${plan.duration}s`}
+          </p>
+        ) : null}
+        {rendering && progressivePreviews.length ? (
+          <div ref={streamRef} className="scroll-mt-5">
+            <ProgressivePreview previews={progressivePreviews} scenario={streamScenario} status={status} progress={progress} />
+          </div>
+        ) : null}
+        {scenarioResolution?.note ? <p data-testid="scenario-fallback" className="mt-3 text-sm text-amber-500">{scenarioResolution.note}</p> : null}
+        {result ? (
+          <motion.section ref={outputRef} data-testid="render-result" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="mt-6 scroll-mt-5">
+            <Player result={result} fileName={`animindly-${result.characters[0]?.name.toLowerCase().replace(/\W+/g, "-") ?? "criacao"}`} />
+            <Transcript result={result} />
+          </motion.section>
+        ) : null}
         {viewer && !viewer.generationEnabled ? (
           <p data-testid="generation-off" role="status" className="mt-3 rounded-2xl border border-amber-400/40 bg-amber-400/10 px-4 py-3 text-sm text-amber-100">
             <span className="font-medium">{t("generationOffTitle")}. </span>
@@ -585,11 +523,11 @@ export function CreationStudio() {
         ) : null}
         {plan?.source === "local" ? (
           <p data-testid="planner-source" className="mt-3 text-xs text-muted-foreground">
-            {t("localPlan")} {t("planPrice")}
+            {t("localPlan")}
           </p>
         ) : plan?.source === "core" ? (
           <p data-testid="planner-source" className="mt-3 text-xs text-muted-foreground">
-            {t("corePlan")} {t("planPrice")}
+            {t("corePlan")}
           </p>
         ) : null}
         {shownSheets.length || missingSheets.length ? (
@@ -730,20 +668,30 @@ export function CreationStudio() {
           ) : null}
         </AnimatePresence>
 
-        {rendering && progressivePreviews.length ? (
-          <div ref={streamRef}>
-            <ProgressivePreview previews={progressivePreviews} scenario={streamScenario} status={status || fill(t("statusRendering"), { percent: Math.round(progress * 100) })} />
-          </div>
+        <button type="button" aria-expanded={avatarOpen} disabled={rendering} onClick={() => setAvatarOpen(!avatarOpen)}
+          className="mt-5 min-h-11 text-sm text-muted-foreground underline underline-offset-4 hover:text-white">
+          {t("avatarOnly")}
+        </button>
+        {avatarOpen ? (
+          <AvatarRequest
+            prompt={prompt}
+            pinnedName={libraryCharacter?.name ?? null}
+            viewer={viewer}
+            automaticStages={rendering ? { 0: "queued" } : {}}
+            awaitingSignIn={awaitingSignIn}
+            onNeedLogin={() => {
+              saveDraft(prompt, format);
+              setAwaitingSignIn(true);
+              setLoginReason("avatar");
+              setLoginOpen(true);
+            }}
+            onBlocked={(code) => {
+              setBlockCode(code);
+              toast.error(apiErrorMessage(locale, { code }));
+            }}
+          />
         ) : null}
-        {scenarioResolution?.note ? <p data-testid="scenario-fallback" className="mt-3 text-sm text-amber-500">{scenarioResolution.note}</p> : null}
       </section>
-
-      {result && audio ? (
-        <motion.section data-testid="render-result" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="mx-auto mt-10 max-w-4xl">
-          <Player result={result} audioCtx={audio} fileName={`animindly-${result.characters[0]?.name.toLowerCase().replace(/\W+/g, "-") ?? "criacao"}`} />
-          <Transcript result={result} />
-        </motion.section>
-      ) : null}
     </div>
   );
 }
