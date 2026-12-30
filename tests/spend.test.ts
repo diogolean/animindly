@@ -267,6 +267,7 @@ describe("route coverage", () => {
       "/api/jobs/:id": "app/api/jobs/[id]/route.ts",
       "/api/files/*": "app/api/files/[...path]/route.ts",
       "/api/scenarios": "app/api/scenarios/route.ts",
+      "/api/stage/scenery": "app/api/stage/scenery/route.ts",
       "/api/personas/deep": "app/api/personas/deep/route.ts",
       "/api/personas/sheet": "app/api/personas/sheet/route.ts",
       "/api/voices": "app/api/voices/route.ts",

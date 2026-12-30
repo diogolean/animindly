@@ -80,6 +80,9 @@ export function SiteHeader() {
           <Link href="/characters" data-testid="my-characters-link" className="inline-flex min-h-11 items-center text-sm text-muted-foreground hover:text-foreground">
             {t("characters")}
           </Link>
+          <Link href="/debate" data-testid="stage-link" className="inline-flex min-h-11 items-center text-sm text-muted-foreground hover:text-foreground">
+            {t("stageNav")}
+          </Link>
           {user.role === "super_admin" ? (
             <Link href="/admin/gastos" data-testid="spend-link" className="inline-flex min-h-11 items-center text-sm text-muted-foreground hover:text-foreground">
               {t("spend")}

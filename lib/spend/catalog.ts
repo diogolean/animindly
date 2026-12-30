@@ -39,6 +39,7 @@ export const SPEND_PATHS: readonly SpendPath[] = [
   { method: "POST", path: "/api/preview", operation: "preview", class: "generation", denial: "http-deny", guard: "beginGeneration", meter: "reservation", test: "preview route is guarded" },
   { method: "POST", path: "/api/characters", operation: "character", class: "generation", denial: "http-deny", guard: "beginGeneration", meter: "reservation", test: "character route is guarded" },
   { method: "POST", path: "/api/scenarios", operation: "scenario", class: "generation", denial: "http-deny", guard: "beginGeneration", meter: "reservation", test: "scenario route is guarded" },
+  { method: "POST", path: "/api/stage/scenery", operation: "scenario", class: "generation", denial: "local-rules", guard: "beginGeneration", meter: "reservation", test: "stage scenery stays a fixture unless the paid gate is open" },
   { method: "POST", path: "/api/personas/deep", operation: "persona_deep", class: "generation", denial: "http-deny", guard: "beginGeneration", meter: "reservation", test: "persona deep write is guarded" },
   { method: "GET", path: "/api/personas/deep", operation: "persona_deep", class: "generation", denial: "http-deny", guard: "beginGeneration", meter: "reservation", test: "persona deep read can start core work, so it stays priced" },
   { method: "GET", path: "/api/personas/sheet", operation: "persona_sheet", class: "read", denial: "unbilled-read", guard: "none", meter: "none", test: "the core labeled fixture sheet is an unbilled read" },
