@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { useI18n } from "@/components/locale";
+import { CharacterFace } from "@/components/my-characters";
 import { apiErrorMessage, assetLabel } from "@/lib/i18n";
 import { ASSET_KINDS, type AssetKind, type LibraryAsset, type PublicUser } from "@/lib/accounts/types";
 
@@ -60,12 +61,12 @@ export function Biblioteca() {
   }, [kind, router]);
 
   return (
-    <div data-testid="biblioteca" className="mx-auto w-full max-w-5xl flex-1 px-5 py-10 sm:px-8">
+    <div data-testid="biblioteca" className="mx-auto w-full min-w-0 max-w-5xl flex-1 px-5 py-10 sm:px-8">
       <h1 className="text-3xl font-medium tracking-tight">{t("library")}</h1>
       <p className="mt-2 max-w-xl text-sm text-muted-foreground">
         {viewer?.role === "super_admin" ? t("libraryAdmin") : t("libraryOwn")}
       </p>
-      <div className="-mx-5 mt-6 flex gap-2 overflow-x-auto px-5 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
+      <div className="mt-6 flex flex-wrap gap-2 pb-1">
         <button type="button" data-testid="asset-filter-all" onClick={() => setKind("")} className={`shrink-0 rounded-full px-3 py-1.5 text-xs ${kind === "" ? "bg-white text-black" : "border border-white/10 text-muted-foreground"}`}>
           {t("libraryAll")}
         </button>
@@ -94,6 +95,15 @@ export function Biblioteca() {
         <ul className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {assets.map((asset) => (
             <li key={asset.id} data-testid="asset-card" data-kind={asset.kind} className="overflow-hidden rounded-[1.5rem] border border-white/10 bg-white/[0.03]">
+              {asset.kind === "character" && asset.characterId?.startsWith("chr_") ? (
+                <Link href={`/characters/${asset.characterId}`} aria-label={asset.name} className="block">
+                  <CharacterFace
+                    character={{ id: asset.characterId, name: asset.name, views: { front: asset.url ?? undefined } }}
+                    pendingLabel={t("pendingPart")}
+                    emptyLabel={t("noFrontView")}
+                  />
+                </Link>
+              ) : (
               <div className="flex aspect-[4/5] items-center justify-center bg-black/30 p-3">
                 {asset.url && VISUAL.has(asset.kind) ? (
                   <img src={asset.url} alt="" className="size-full object-contain" />
@@ -105,6 +115,7 @@ export function Biblioteca() {
                   <p className="line-clamp-6 text-sm text-muted-foreground">{asset.text || t("noPreview")}</p>
                 )}
               </div>
+              )}
               <div className="flex items-center justify-between gap-3 px-4 py-3">
                 <div className="min-w-0">
                   <p className="truncate font-medium">{asset.name}</p>

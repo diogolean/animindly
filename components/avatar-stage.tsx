@@ -196,7 +196,11 @@ async function paint(
     return finish(partsOf(view, lids, false, mouthOnFace ? mouth : undefined).filter((layer) => layer.name !== "body"), images, frame, { raster: shown, x: body.x, y: body.y, replace: eyes }, "recovered", scene, measured);
   }
 
-  return finish(partsOf(view, lids, separable, mouth), images, stageFrame(view, framing), null, "unavailable", scene, measured, sceneryDraw, "this view has no separate iris and socket");
+  const head = plateLayers.length === 1 && avatarLayer?.name === "head" ? avatarLayer : null;
+  const sockets = head && avatarRaster ? recoverPaintedEyes(avatarRaster)?.sockets.map((box) => ({
+    ...box, x: head.x + box.x, y: head.y + box.y,
+  })) : undefined;
+  return finish(partsOf(view, lids, separable, mouth), images, stageFrame(view, framing, sockets), null, "unavailable", scene, measured, sceneryDraw, "this view has no separate iris and socket");
 }
 
 function partsOf(view: CharacterView, lids: "open" | "half" | "closed", separable: boolean, mouth: Layer | undefined): Layer[] {

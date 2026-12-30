@@ -41,7 +41,14 @@ export function fullBodyFrame(view: CharacterView): StageFrame {
 export function closeFrame(view: CharacterView, eyes?: EyeBox[]): StageFrame {
   const subject = faceSubject(view, eyes);
   if (!subject) return aspectWindow(view.canvas.w, view.canvas.h);
-  return placeFace(view.canvas.w, view.canvas.h, subject);
+  const frame = placeFace(view.canvas.w, view.canvas.h, subject);
+  // A head-only stage has synthetic padding. Move that padding, never crop the
+  // head, when measured eyes differ from the template's estimated position.
+  if (eyes?.length && view.layers.filter(({ name }) => name !== "scenery").every(({ name }) => name === "head")) {
+    const target = Math.round(subject.eyeY - frame.h * FACE_TEMPLATE.eyeLine);
+    frame.y = Math.min(subject.y, Math.max(subject.y + subject.h - frame.h, target));
+  }
+  return frame;
 }
 
 /** Canvas that lets a tight head use the same 4/5 frame and eye line as the realistic plates. */

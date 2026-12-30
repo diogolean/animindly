@@ -9,40 +9,32 @@ import type { PublicUser } from "./types";
 const CHARGE_DIR = path.join(process.cwd(), "private/characters/einstein-charge");
 const REALISTA_DIR = path.join(process.cwd(), "private/characters/einstein-realista");
 
-let pending: Promise<void> | null = null;
-
-function isCharge(name: string): boolean {
-  const value = name.toLowerCase();
-  return value.includes("charge") || value.includes("caricatura");
-}
+const pending = new Map<string, Promise<void>>();
 
 /**
  * The production library showed one realistic card and no caricature.
- * When the signed-in super admin opens the library, attach the missing charge
- * to that account and refresh the realistic files they already own.
+ * Restore only missing private packs, without overwriting an existing rig or its videos.
  * Anonymous callers never reach this. A missing pack is skipped, not invented.
  */
 export function ensurePrivatePacks(actor: PublicUser): Promise<void> {
   if (actor.role !== "super_admin") return Promise.resolve();
   if (productEnv("SKIP_CHARACTER_IMPORT") === "1") return Promise.resolve();
-  if (!existsSync(CHARGE_DIR)) return Promise.resolve();
-  pending ??= run(actor).catch((error: unknown) => {
-    pending = null;
-    console.error("private pack import failed", error instanceof Error ? error.name : "error");
-  });
-  return pending;
+  const existing = pending.get(actor.id);
+  if (existing) return existing;
+  const task = run(actor)
+    .catch((error: unknown) => console.error("private pack import failed", error instanceof Error ? error.name : "error"))
+    .finally(() => pending.delete(actor.id));
+  pending.set(actor.id, task);
+  return task;
 }
 
 async function run(actor: PublicUser): Promise<void> {
   const mine = (await charactersFor(actor)).filter((character) => character.ownerId === actor.id);
-  if (mine.some((character) => isCharge(character.name))) return;
-  const realisticName = mine.some((character) => character.name === "Albert Einstein")
-    ? "Albert Einstein"
-    : mine.some((character) => character.name === "Einstein realista")
-      ? "Einstein realista"
-      : "Einstein realista";
-  if (existsSync(REALISTA_DIR)) {
-    await importOwnedCharacter({ email: actor.email, dir: REALISTA_DIR, name: realisticName, status: "ready" });
+  const names = mine.map(({ name }) => name.trim().toLowerCase());
+  if (!names.some((name) => name === "albert einstein" || name === "einstein realista") && existsSync(REALISTA_DIR)) {
+    await importOwnedCharacter({ email: actor.email, dir: REALISTA_DIR, name: "Einstein realista", status: "ready" });
   }
-  await importOwnedCharacter({ email: actor.email, dir: CHARGE_DIR, name: "Einstein charge", status: "draft" });
+  if (!names.some((name) => name.includes("einstein") && /charge|caricatura/.test(name)) && existsSync(CHARGE_DIR)) {
+    await importOwnedCharacter({ email: actor.email, dir: CHARGE_DIR, name: "Einstein charge", status: "draft" });
+  }
 }

@@ -73,7 +73,7 @@ export function ComposedCharacter({ character, rig }: { character: LibraryCharac
   const [eyeCapability, setEyeCapability] = useState<EyeCapability | "pending">("pending");
   const [framing, setFraming] = useState<Framing>("close");
   const [sceneryOn, setSceneryOn] = useState(() => sceneryPreference(typeof window === "undefined" ? null : window.sessionStorage).read());
-  const [sceneryId, setSceneryId] = useState(() => sceneryChoice(typeof window === "undefined" ? null : window.sessionStorage).read());
+  const [sceneryId] = useState(() => sceneryChoice(typeof window === "undefined" ? null : window.sessionStorage).read());
   const [sceneryState, setSceneryState] = useState<SceneryState | "pending">("pending");
   const [plate, setPlate] = useState<{ width: number; height: number; kind: PlateKind } | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);

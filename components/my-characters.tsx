@@ -258,14 +258,20 @@ export function MyCharacters() {
   );
 }
 
-function CharacterFace({ character, pendingLabel, emptyLabel, scenery, sceneryId }: { character: LibraryCharacter; pendingLabel: string; emptyLabel: string; scenery: boolean; sceneryId: string | null }) {
+export function CharacterFace({ character, pendingLabel, emptyLabel, scenery = false, sceneryId = null }: {
+  character: Pick<LibraryCharacter, "id" | "name" | "views">;
+  pendingLabel: string;
+  emptyLabel: string;
+  scenery?: boolean;
+  sceneryId?: string | null;
+}) {
   const [view, setView] = useState<CharacterView | null>(null);
   const [kind, setKind] = useState<PlateKind | "pending" | "source">("pending");
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     let cancel = false;
-    fetch(`/api/library/${character.id}`, { cache: "no-store" })
+    fetch(`/api/library/${encodeURIComponent(character.id)}`, { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : null))
       .then((data: { rig?: { views?: { front?: CharacterView } } } | null) => {
         if (cancel) return;
