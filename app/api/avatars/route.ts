@@ -1,15 +1,18 @@
+import { after } from "next/server";
 import { generationSwitch, realAvatarCall } from "@/lib/accounts/generation-policy";
 import { newId } from "@/lib/accounts/paths";
 import { isUser, requireUser } from "@/lib/accounts/http";
 import { rememberOwned } from "@/lib/accounts/owned";
 import { charactersFor } from "@/lib/accounts/store";
 import { cancelAvatarAttempt, decideAvatarRequest, fileAvatarStore } from "@/lib/avatar-batch";
-import { avatarGenerateBody, avatarMissBody, avatarReconnect, avatarTransport, coreAvatarIdentity, labelOfflineAttempt, presentCorePayload, promptForCore } from "@/lib/avatar-core";
-import { avatarAttemptKey, inferAvatarPlan } from "@/lib/avatar-plan";
+import { avatarGenerateBody, avatarMissBody, avatarReconnect, avatarSubmission, avatarTransport, coreAvatarIdentity, labelOfflineAttempt, presentCorePayload } from "@/lib/avatar-core";
 import { coreMode, coreUserHeader, json, proxyJson } from "@/lib/core";
 import { productEnv } from "@/lib/product-env";
 import { providerForMode, quoteCall, readSpendLimits } from "@/lib/spend/policy";
 import type { AvatarAttempt, LanguageCode } from "@/lib/contract";
+import { avatarBuilds, type Build } from "./attempts";
+
+export const maxDuration = 300;
 
 /**
  * Confirms an avatar for the signed-in owner. A real proxy is only for admin
@@ -36,6 +39,18 @@ function strings(value: unknown, limit: number): string[] {
   return value.filter((item): item is string => typeof item === "string").slice(0, limit);
 }
 
+function pending(build: Build) {
+  return json({ requestId: build.pollId, code: "avatar_pending" }, 202);
+}
+
+async function deliver(ownerId: string, result: ReturnType<typeof presentCorePayload>) {
+  if ("requestId" in result.body) {
+    if (result.body.ownerId !== ownerId) return json(avatarMissBody(), 404);
+    await rememberOwned(ownerId, JSON.stringify(result.body));
+  }
+  return json(result.body, result.status);
+}
+
 export async function GET(req: Request) {
   const actor = await requireUser();
   if (!isUser(actor)) return actor;
@@ -43,20 +58,27 @@ export async function GET(req: Request) {
   const spec = avatarReconnect(requestId);
   if (!spec) return json(avatarMissBody(), 404);
   if (avatarTransport(coreMode()) === "core") {
-    const proxied = await proxyJson(`/avatars/${encodeURIComponent(requestId)}`, {
+    const store = await avatarBuilds(actor.id);
+    const build = await store.find(requestId);
+    if (!build) return json(avatarMissBody(), 404);
+    const expired = Date.now() - build.startedAt > (maxDuration + 30) * 1000;
+    if (!build.result && !expired) return pending(build);
+    if (build.result && build.result.body.code !== "avatar_result_unknown") {
+      return deliver(actor.id, build.result);
+    }
+    // The upstream response was lost. Only try a read, never reissue generation.
+    const proxied = await proxyJson(`/avatars/${encodeURIComponent(build.coreId)}`, {
       method: "GET",
       headers: coreUserHeader(actor.id),
     });
     const payload = await proxied.json().catch(() => null);
     const presented = presentCorePayload(proxied.status, payload, actor.id);
-    if (presented.status === 200 && "requestId" in presented.body && presented.body.ownerId === actor.id) {
-      const store = fileAvatarStore();
-      if (store.find(actor.id, presented.body.requestId)) store.update(actor.id, presented.body.requestId, presented.body);
-      return json(presented.body);
+    if ("requestId" in presented.body) {
+      await store.finish(build, presented);
+      return deliver(actor.id, presented);
     }
-    const local = fileAvatarStore().find(actor.id, requestId);
-    if (local && local.ownerId === actor.id) return json(local);
-    return json(presented.body, presented.status);
+    if (!expired) return pending(build);
+    return deliver(actor.id, presentCorePayload(504, null, actor.id));
   }
   const found = fileAvatarStore().find(actor.id, requestId);
   if (!found || found.ownerId !== actor.id) return json(avatarMissBody(), 404);
@@ -93,37 +115,34 @@ export async function POST(req: Request) {
     priceMinor: price ? price.minor : null,
   });
   if (gate.allow) {
-    const plan = inferAvatarPlan(prompt, language);
-    const names = plan.participants.filter((item) => plan.selectedIds.includes(item.id)).map((item) => item.name);
-    const store = fileAvatarStore();
-    const key = `core:${avatarAttemptKey(`${plan.prompt}\n${plan.language}\n${plan.requestedResolution}`, names)}`;
-    const existing = store.read(actor.id, key);
-    if (existing?.transport === "core" && existing.ownerId === actor.id) {
-      await rememberOwned(actor.id, JSON.stringify(existing));
-      return json(existing);
+    const { input, pollId } = avatarSubmission(prompt, language);
+    const store = await avatarBuilds(actor.id);
+    const build = { pollId, coreId: pollId, startedAt: Date.now() };
+    if (!await store.claim(build)) {
+      const existing = await store.find(pollId);
+      if (existing?.result && existing.result.body.code !== "avatar_result_unknown") {
+        return deliver(actor.id, existing.result);
+      }
+      return pending(build);
     }
-    const headers: Record<string, string> = { ...coreUserHeader(actor.id) };
-    const adminToken = productEnv("ADMIN_TOKEN");
-    if (adminToken) headers["x-animind-admin"] = adminToken;
-    const coreBody = JSON.stringify(avatarGenerateBody({
-      prompt: promptForCore(prompt, names),
-      name: (names[0] ?? "person").slice(0, 40),
-      language: language ?? plan.language,
-      dryRun: await coreReportsDryRun(),
-    }));
-    Object.assign(headers, coreAvatarIdentity(coreBody));
-    const proxied = await proxyJson("/avatars", {
-      method: "POST",
-      headers,
-      body: coreBody,
-    });
-    const payload = await proxied.json().catch(() => null);
-    const presented = presentCorePayload(proxied.status, payload, actor.id);
-    if (presented.status === 200 && "requestId" in presented.body && presented.body.ownerId === actor.id) {
-      await rememberOwned(actor.id, JSON.stringify(presented.body));
-      return json(store.save(actor.id, key, presented.body));
+    const generate = async () => {
+      const coreBody = JSON.stringify(avatarGenerateBody({ ...input, dryRun: await coreReportsDryRun() }));
+      const identity = coreAvatarIdentity(coreBody);
+      const headers: Record<string, string> = { ...coreUserHeader(actor.id), ...identity };
+      const adminToken = productEnv("ADMIN_TOKEN");
+      if (adminToken) headers["x-animind-admin"] = adminToken;
+      const proxied = await proxyJson("/avatars", { method: "POST", headers, body: coreBody });
+      const payload = await proxied.json().catch(() => null);
+      const presented = presentCorePayload(proxied.status, payload, actor.id);
+      await store.finish({ ...build, coreId: identity["x-request-id"] }, presented);
+      return presented;
+    };
+    // The browser can leave as soon as the claim commits. Keep the synchronous API for other clients.
+    if (req.headers.get("prefer") === "respond-async") {
+      after(async () => { await generate(); });
+      return pending(build);
     }
-    return json(presented.body, presented.status);
+    return deliver(actor.id, await generate());
   }
   if (gate.code !== "core_off") {
     const error = gate.code === "disabled" ? "Geração desligada" : "Preço desta chamada não está publicado";

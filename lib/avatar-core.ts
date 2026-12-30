@@ -1,6 +1,7 @@
 import type { AvatarAnchorReport, AvatarAttempt, AvatarEventRecord, AvatarJobState, AvatarOutcome, AvatarProgressStage, AvatarReview, AvatarSceneryReport, CharacterView, CoreUsageView, Layer, Viseme } from "./contract";
 import { VISEMES } from "./contract";
 import { AVATAR_PROGRESS_STAGES } from "./contract";
+import { inferAvatarPlan } from "./avatar-plan";
 
 /** Browser key for the poll id. It does not start a job and it is not a generate flag. */
 export const AVATAR_POLL_KEY = "animindly-avatar-poll";
@@ -77,6 +78,19 @@ export function avatarGenerateBody(input: {
     generate: true,
     ...(input.dryRun ? { dryRun: true as const } : {}),
   };
+}
+
+/** Both ends can derive the poll handle before the server checks dry-run mode. */
+export function avatarSubmission(prompt: string, language?: Parameters<typeof inferAvatarPlan>[1]) {
+  const plan = inferAvatarPlan(prompt, language);
+  const names = plan.participants.filter((item) => plan.selectedIds.includes(item.id)).map((item) => item.name);
+  const input = {
+    prompt: promptForCore(prompt, names),
+    name: (names[0] ?? "person").slice(0, 40),
+    language: plan.language,
+  };
+  const pollId = coreAvatarIdentity(JSON.stringify(avatarGenerateBody({ ...input, dryRun: false })))["x-request-id"];
+  return { input, pollId };
 }
 
 export function promptForCore(prompt: string, names: string[]): string {
