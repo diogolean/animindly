@@ -1,0 +1,1751 @@
+{
+  "schema": "animind.matrix.v1",
+  "version": 1,
+  "name": "isaac_newton",
+  "eyesTrack": true,
+  "ready": false,
+  "failed": [
+    {
+      "gate": "brows",
+      "view": "front",
+      "passed": false,
+      "value": {
+        "eyeOverlap": 0.0,
+        "residue": 0.0,
+        "scars": 61
+      },
+      "limit": {
+        "eyeOverlap": 0.04,
+        "residue": 0.1,
+        "scars": 25.0
+      },
+      "note": "torn pixels where the brow was cut (61 specks)",
+      "marks": []
+    },
+    {
+      "gate": "anchors",
+      "view": "left",
+      "passed": false,
+      "value": [
+        0.6822,
+        0.0919
+      ],
+      "limit": {
+        "along": [
+          0.54,
+          0.8
+        ],
+        "front": 0.09,
+        "midline": 0.03
+      },
+      "note": "mouth +33px off the nose-chin seat",
+      "marks": []
+    },
+    {
+      "gate": "mouth_anchor",
+      "view": "left",
+      "passed": false,
+      "value": [
+        33.3677,
+        9.57
+      ],
+      "limit": 9.57,
+      "note": "mouth 33px from the nose-chin seat; smile tilt 6 deg, face -9 deg",
+      "marks": [
+        "mouth:X",
+        "mouth:smile"
+      ]
+    },
+    {
+      "gate": "brows",
+      "view": "left",
+      "passed": false,
+      "value": {
+        "eyeOverlap": 0.0,
+        "residue": 0.0049,
+        "scars": 70
+      },
+      "limit": {
+        "eyeOverlap": 0.04,
+        "residue": 0.1,
+        "scars": 25.0
+      },
+      "note": "left brow is cut straight (1.00); torn pixels where the brow was cut (70 specks)",
+      "marks": []
+    },
+    {
+      "gate": "anchors",
+      "view": "right",
+      "passed": false,
+      "value": [
+        0.6822,
+        -0.088
+      ],
+      "limit": {
+        "along": [
+          0.54,
+          0.8
+        ],
+        "front": 0.09,
+        "midline": 0.03
+      },
+      "note": "mouth -32px off the nose-chin seat",
+      "marks": []
+    },
+    {
+      "gate": "mouth_anchor",
+      "view": "right",
+      "passed": false,
+      "value": [
+        32.3691,
+        9.57
+      ],
+      "limit": 9.57,
+      "note": "mouth 32px from the nose-chin seat; smile tilt -6 deg, face 9 deg",
+      "marks": [
+        "mouth:X",
+        "mouth:smile"
+      ]
+    },
+    {
+      "gate": "brows",
+      "view": "right",
+      "passed": false,
+      "value": {
+        "eyeOverlap": 0.0,
+        "residue": 0.0049,
+        "scars": 73
+      },
+      "limit": {
+        "eyeOverlap": 0.04,
+        "residue": 0.1,
+        "scars": 25.0
+      },
+      "note": "right brow is cut straight (1.00); torn pixels where the brow was cut (73 specks)",
+      "marks": []
+    },
+    {
+      "gate": "completeness",
+      "view": "profile",
+      "passed": false,
+      "value": 8,
+      "limit": 0,
+      "note": "mouth_X, mouth_A, mouth_smile, rest_neutral, rest_smug_smile, rest_stressed_grimace, rest_sad, rest_thoughtful",
+      "marks": [
+        "mouth:X",
+        "mouth:A",
+        "mouth:smile",
+        "expression:neutral",
+        "expression:smug_smile",
+        "expression:stressed_grimace",
+        "expression:sad",
+        "expression:thoughtful"
+      ]
+    },
+    {
+      "gate": "mouth_anchor",
+      "view": "profile",
+      "passed": false,
+      "value": [
+        19.4008,
+        12.432
+      ],
+      "limit": 12.432,
+      "note": "mouth 19px from the nose-chin seat",
+      "marks": [
+        "mouth:X"
+      ]
+    },
+    {
+      "gate": "mouth_inside",
+      "view": "profile",
+      "passed": false,
+      "value": 1.0,
+      "limit": 0.0,
+      "note": "expression:happy sits in front of the lip; expression:ironic sits in front of the lip; expression:angry sits in front of the lip; expression:surprised sits in front of the lip",
+      "marks": [
+        "expression:happy",
+        "expression:ironic",
+        "expression:angry",
+        "expression:surprised"
+      ]
+    },
+    {
+      "gate": "mouth_open",
+      "view": "profile",
+      "passed": false,
+      "value": {
+        "mouth:X": 0.0032,
+        "mouth:A": 0.0032,
+        "mouth:B": 0.029,
+        "mouth:C": 0.0452,
+        "mouth:D": 0.0387,
+        "mouth:E": 0.0452,
+        "mouth:F": 0.0194,
+        "mouth:G": 0.0355,
+        "mouth:H": 0.0452,
+        "expression:happy": 0.0419,
+        "expression:ironic": 0.0161,
+        "expression:angry": 0.0129,
+        "expression:surprised": 0.0129
+      },
+      "limit": {
+        "X": 0.06,
+        "A": 0.08,
+        "B": 0.16,
+        "G": 0.16,
+        "H": 0.17,
+        "C": 0.16,
+        "F": 0.19,
+        "E": 0.2,
+        "D": 0.24,
+        "rest": 0.24
+      },
+      "note": "mouth:X, mouth:A, expression:angry, expression:surprised",
+      "marks": [
+        "mouth:X",
+        "mouth:A",
+        "expression:angry",
+        "expression:surprised"
+      ]
+    },
+    {
+      "gate": "mouth_range",
+      "view": "profile",
+      "passed": false,
+      "value": 0.0355,
+      "limit": 0.06,
+      "note": "speech barely opens",
+      "marks": [
+        "mouth:D"
+      ]
+    },
+    {
+      "gate": "eyes",
+      "view": "profile",
+      "passed": false,
+      "value": {
+        "irisHidden": 0.2712,
+        "irisAside": 0.0295,
+        "closedBare": 0.3177,
+        "halfCover": 0.4057
+      },
+      "limit": {
+        "closedBare": 0.06,
+        "halfCover": [
+          0.2,
+          0.92
+        ]
+      },
+      "note": "iris leaves the socket; closed lid leaves 32% of the eye open",
+      "marks": [
+        "lid:closed",
+        "lid:open"
+      ]
+    },
+    {
+      "gate": "mouth_style",
+      "view": "front",
+      "passed": false,
+      "value": 0.0,
+      "limit": 14.0,
+      "note": "mouth:X is a flat black mouth; mouth:A is a flat black mouth; mouth:E is a flat black mouth; mouth:F is a flat black mouth; expression:neutral is a flat black mouth; expression:sad is a flat black mouth; expression:surprised is a flat black mouth; expression:thoughtful is a flat black mouth",
+      "marks": [
+        "mouth:X",
+        "mouth:A",
+        "mouth:E",
+        "mouth:F",
+        "expression:neutral",
+        "expression:sad",
+        "expression:surprised",
+        "expression:thoughtful"
+      ]
+    },
+    {
+      "gate": "mouth_style",
+      "view": "left",
+      "passed": false,
+      "value": 2.5173,
+      "limit": 14.0,
+      "note": "mouth:X is a flat black mouth; mouth:A is a flat black mouth; mouth:C has no teeth; mouth:D has no teeth; mouth:F is a flat black mouth; expression:neutral is a flat black mouth; expression:sad is a flat black mouth; expression:surprised is a flat black mouth; expression:thoughtful is a flat black mouth",
+      "marks": [
+        "mouth:X",
+        "mouth:A",
+        "mouth:C",
+        "mouth:D",
+        "mouth:F",
+        "expression:neutral",
+        "expression:sad",
+        "expression:surprised",
+        "expression:thoughtful"
+      ]
+    },
+    {
+      "gate": "mouth_style",
+      "view": "right",
+      "passed": false,
+      "value": 2.5173,
+      "limit": 14.0,
+      "note": "mouth:X is a flat black mouth; mouth:A is a flat black mouth; mouth:C has no teeth; mouth:D has no teeth; mouth:F is a flat black mouth; expression:neutral is a flat black mouth; expression:sad is a flat black mouth; expression:surprised is a flat black mouth; expression:thoughtful is a flat black mouth",
+      "marks": [
+        "mouth:X",
+        "mouth:A",
+        "mouth:C",
+        "mouth:D",
+        "mouth:F",
+        "expression:neutral",
+        "expression:sad",
+        "expression:surprised",
+        "expression:thoughtful"
+      ]
+    },
+    {
+      "gate": "mouth_style",
+      "view": "profile",
+      "passed": false,
+      "value": 64.7307,
+      "limit": 14.0,
+      "note": "mouth:A is a flat black mouth; mouth:B leaves the front palette; mouth:C leaves the front palette; mouth:D leaves the front palette; mouth:E is a flat black mouth; mouth:G leaves the front palette; mouth:H leaves the front palette; expression:happy has no teeth; expression:ironic is outside the lip palette; expression:angry is outside the lip palette; expression:surprised is a flat black mouth",
+      "marks": [
+        "mouth:A",
+        "mouth:B",
+        "mouth:C",
+        "mouth:D",
+        "mouth:E",
+        "mouth:G",
+        "mouth:H",
+        "expression:happy",
+        "expression:ironic",
+        "expression:angry",
+        "expression:surprised"
+      ]
+    },
+    {
+      "gate": "scale",
+      "view": "profile",
+      "passed": false,
+      "value": [
+        1.408,
+        0.0673
+      ],
+      "limit": [
+        0.15,
+        0.015
+      ],
+      "note": "face is 1.41x the front; eye line moves +129px",
+      "marks": []
+    }
+  ],
+  "failedGates": [
+    "anchors",
+    "brows",
+    "completeness",
+    "eyes",
+    "mouth_anchor",
+    "mouth_inside",
+    "mouth_open",
+    "mouth_range",
+    "mouth_style",
+    "scale"
+  ],
+  "checks": [
+    {
+      "gate": "views_complete",
+      "view": "pack",
+      "passed": true,
+      "value": 4,
+      "limit": 4,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "completeness",
+      "view": "front",
+      "passed": true,
+      "value": 0,
+      "limit": 0,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "anchors",
+      "view": "front",
+      "passed": true,
+      "value": [
+        0.6752,
+        -0.007
+      ],
+      "limit": {
+        "along": [
+          0.54,
+          0.8
+        ],
+        "front": 0.09,
+        "midline": 0.03
+      },
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "mouth_anchor",
+      "view": "front",
+      "passed": true,
+      "value": [
+        6.5853,
+        9.54
+      ],
+      "limit": 9.54,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "mouth_inside",
+      "view": "front",
+      "passed": true,
+      "value": 0.0,
+      "limit": 0.0,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "mouth_halo",
+      "view": "front",
+      "passed": true,
+      "value": [
+        6.0,
+        0.0
+      ],
+      "limit": 8.0,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "mouth_lip",
+      "view": "front",
+      "passed": true,
+      "value": 0.6613,
+      "limit": 0.04,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "single_mouth",
+      "view": "front",
+      "passed": true,
+      "value": 0,
+      "limit": 0,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "mouth_open",
+      "view": "front",
+      "passed": true,
+      "value": {
+        "mouth:X": 0.05,
+        "mouth:A": 0.05,
+        "mouth:B": 0.1045,
+        "mouth:C": 0.1499,
+        "mouth:D": 0.2362,
+        "mouth:E": 0.1499,
+        "mouth:F": 0.1771,
+        "mouth:G": 0.1363,
+        "mouth:H": 0.1408,
+        "mouth:smile": 0.1681,
+        "expression:neutral": 0.05,
+        "expression:happy": 0.1817,
+        "expression:smug_smile": 0.1681,
+        "expression:ironic": 0.2316,
+        "expression:angry": 0.159,
+        "expression:stressed_grimace": 0.159,
+        "expression:sad": 0.05,
+        "expression:surprised": 0.1998,
+        "expression:thoughtful": 0.0454
+      },
+      "limit": {
+        "X": 0.06,
+        "A": 0.08,
+        "B": 0.16,
+        "G": 0.16,
+        "H": 0.17,
+        "C": 0.16,
+        "F": 0.19,
+        "E": 0.2,
+        "D": 0.24,
+        "rest": 0.24
+      },
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "mouth_range",
+      "view": "front",
+      "passed": true,
+      "value": 0.1862,
+      "limit": 0.06,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "erased_mouth",
+      "view": "front",
+      "passed": true,
+      "value": [
+        0.0,
+        0.0
+      ],
+      "limit": [
+        0.012,
+        0.08
+      ],
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "brows",
+      "view": "front",
+      "passed": false,
+      "value": {
+        "eyeOverlap": 0.0,
+        "residue": 0.0,
+        "scars": 61
+      },
+      "limit": {
+        "eyeOverlap": 0.04,
+        "residue": 0.1,
+        "scars": 25.0
+      },
+      "note": "torn pixels where the brow was cut (61 specks)",
+      "marks": []
+    },
+    {
+      "gate": "eyes",
+      "view": "front",
+      "passed": true,
+      "value": {
+        "irisHidden": 0.125,
+        "irisAside": 0.0,
+        "closedBare": 0.0129,
+        "halfCover": 0.5656
+      },
+      "limit": {
+        "closedBare": 0.06,
+        "halfCover": [
+          0.2,
+          0.92
+        ]
+      },
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "cutout",
+      "view": "front",
+      "passed": true,
+      "value": {
+        "head": 0.0042,
+        "torso": 0.0017
+      },
+      "limit": 0.03,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "body",
+      "view": "front",
+      "passed": true,
+      "value": false,
+      "limit": false,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "completeness",
+      "view": "left",
+      "passed": true,
+      "value": 0,
+      "limit": 0,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "anchors",
+      "view": "left",
+      "passed": false,
+      "value": [
+        0.6822,
+        0.0919
+      ],
+      "limit": {
+        "along": [
+          0.54,
+          0.8
+        ],
+        "front": 0.09,
+        "midline": 0.03
+      },
+      "note": "mouth +33px off the nose-chin seat",
+      "marks": []
+    },
+    {
+      "gate": "mouth_anchor",
+      "view": "left",
+      "passed": false,
+      "value": [
+        33.3677,
+        9.57
+      ],
+      "limit": 9.57,
+      "note": "mouth 33px from the nose-chin seat; smile tilt 6 deg, face -9 deg",
+      "marks": [
+        "mouth:X",
+        "mouth:smile"
+      ]
+    },
+    {
+      "gate": "mouth_inside",
+      "view": "left",
+      "passed": true,
+      "value": 0.0,
+      "limit": 0.0,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "mouth_halo",
+      "view": "left",
+      "passed": true,
+      "value": [
+        4.0,
+        0.0
+      ],
+      "limit": 8.0,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "mouth_lip",
+      "view": "left",
+      "passed": true,
+      "value": 0.678,
+      "limit": 0.04,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "single_mouth",
+      "view": "left",
+      "passed": true,
+      "value": 0,
+      "limit": 0,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "mouth_open",
+      "view": "left",
+      "passed": true,
+      "value": {
+        "mouth:X": 0.0397,
+        "mouth:A": 0.0715,
+        "mouth:B": 0.147,
+        "mouth:C": 0.139,
+        "mouth:D": 0.1589,
+        "mouth:E": 0.1549,
+        "mouth:F": 0.1232,
+        "mouth:G": 0.147,
+        "mouth:H": 0.1549,
+        "mouth:smile": 0.1073,
+        "expression:neutral": 0.0397,
+        "expression:happy": 0.1152,
+        "expression:smug_smile": 0.1073,
+        "expression:ironic": 0.147,
+        "expression:angry": 0.151,
+        "expression:stressed_grimace": 0.151,
+        "expression:sad": 0.0636,
+        "expression:surprised": 0.1351,
+        "expression:thoughtful": 0.0636
+      },
+      "limit": {
+        "X": 0.06,
+        "A": 0.08,
+        "B": 0.16,
+        "G": 0.16,
+        "H": 0.17,
+        "C": 0.16,
+        "F": 0.19,
+        "E": 0.2,
+        "D": 0.24,
+        "rest": 0.24
+      },
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "mouth_range",
+      "view": "left",
+      "passed": true,
+      "value": 0.1192,
+      "limit": 0.06,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "erased_mouth",
+      "view": "left",
+      "passed": true,
+      "value": [
+        0.0,
+        0.0047
+      ],
+      "limit": [
+        0.012,
+        0.08
+      ],
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "brows",
+      "view": "left",
+      "passed": false,
+      "value": {
+        "eyeOverlap": 0.0,
+        "residue": 0.0049,
+        "scars": 70
+      },
+      "limit": {
+        "eyeOverlap": 0.04,
+        "residue": 0.1,
+        "scars": 25.0
+      },
+      "note": "left brow is cut straight (1.00); torn pixels where the brow was cut (70 specks)",
+      "marks": []
+    },
+    {
+      "gate": "eyes",
+      "view": "left",
+      "passed": true,
+      "value": {
+        "irisHidden": 0.1412,
+        "irisAside": 0.0,
+        "closedBare": 0.0183,
+        "halfCover": 0.5591
+      },
+      "limit": {
+        "closedBare": 0.06,
+        "halfCover": [
+          0.2,
+          0.92
+        ]
+      },
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "cutout",
+      "view": "left",
+      "passed": true,
+      "value": {
+        "head": 0.0,
+        "torso": 0.0002
+      },
+      "limit": 0.03,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "body",
+      "view": "left",
+      "passed": true,
+      "value": false,
+      "limit": false,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "completeness",
+      "view": "right",
+      "passed": true,
+      "value": 0,
+      "limit": 0,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "anchors",
+      "view": "right",
+      "passed": false,
+      "value": [
+        0.6822,
+        -0.088
+      ],
+      "limit": {
+        "along": [
+          0.54,
+          0.8
+        ],
+        "front": 0.09,
+        "midline": 0.03
+      },
+      "note": "mouth -32px off the nose-chin seat",
+      "marks": []
+    },
+    {
+      "gate": "mouth_anchor",
+      "view": "right",
+      "passed": false,
+      "value": [
+        32.3691,
+        9.57
+      ],
+      "limit": 9.57,
+      "note": "mouth 32px from the nose-chin seat; smile tilt -6 deg, face 9 deg",
+      "marks": [
+        "mouth:X",
+        "mouth:smile"
+      ]
+    },
+    {
+      "gate": "mouth_inside",
+      "view": "right",
+      "passed": true,
+      "value": 0.0,
+      "limit": 0.0,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "mouth_halo",
+      "view": "right",
+      "passed": true,
+      "value": [
+        3.0,
+        0.0
+      ],
+      "limit": 8.0,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "mouth_lip",
+      "view": "right",
+      "passed": true,
+      "value": 0.678,
+      "limit": 0.04,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "single_mouth",
+      "view": "right",
+      "passed": true,
+      "value": 0,
+      "limit": 0,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "mouth_open",
+      "view": "right",
+      "passed": true,
+      "value": {
+        "mouth:X": 0.0397,
+        "mouth:A": 0.0715,
+        "mouth:B": 0.147,
+        "mouth:C": 0.139,
+        "mouth:D": 0.1589,
+        "mouth:E": 0.1549,
+        "mouth:F": 0.1232,
+        "mouth:G": 0.147,
+        "mouth:H": 0.1549,
+        "mouth:smile": 0.1073,
+        "expression:neutral": 0.0397,
+        "expression:happy": 0.1152,
+        "expression:smug_smile": 0.1073,
+        "expression:ironic": 0.147,
+        "expression:angry": 0.151,
+        "expression:stressed_grimace": 0.151,
+        "expression:sad": 0.0636,
+        "expression:surprised": 0.1351,
+        "expression:thoughtful": 0.0636
+      },
+      "limit": {
+        "X": 0.06,
+        "A": 0.08,
+        "B": 0.16,
+        "G": 0.16,
+        "H": 0.17,
+        "C": 0.16,
+        "F": 0.19,
+        "E": 0.2,
+        "D": 0.24,
+        "rest": 0.24
+      },
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "mouth_range",
+      "view": "right",
+      "passed": true,
+      "value": 0.1192,
+      "limit": 0.06,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "erased_mouth",
+      "view": "right",
+      "passed": true,
+      "value": [
+        0.0,
+        0.0043
+      ],
+      "limit": [
+        0.012,
+        0.08
+      ],
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "brows",
+      "view": "right",
+      "passed": false,
+      "value": {
+        "eyeOverlap": 0.0,
+        "residue": 0.0049,
+        "scars": 73
+      },
+      "limit": {
+        "eyeOverlap": 0.04,
+        "residue": 0.1,
+        "scars": 25.0
+      },
+      "note": "right brow is cut straight (1.00); torn pixels where the brow was cut (73 specks)",
+      "marks": []
+    },
+    {
+      "gate": "eyes",
+      "view": "right",
+      "passed": true,
+      "value": {
+        "irisHidden": 0.1412,
+        "irisAside": 0.0,
+        "closedBare": 0.0183,
+        "halfCover": 0.5591
+      },
+      "limit": {
+        "closedBare": 0.06,
+        "halfCover": [
+          0.2,
+          0.92
+        ]
+      },
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "cutout",
+      "view": "right",
+      "passed": true,
+      "value": {
+        "head": 0.0,
+        "torso": 0.0002
+      },
+      "limit": 0.03,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "body",
+      "view": "right",
+      "passed": true,
+      "value": false,
+      "limit": false,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "completeness",
+      "view": "profile",
+      "passed": false,
+      "value": 8,
+      "limit": 0,
+      "note": "mouth_X, mouth_A, mouth_smile, rest_neutral, rest_smug_smile, rest_stressed_grimace, rest_sad, rest_thoughtful",
+      "marks": [
+        "mouth:X",
+        "mouth:A",
+        "mouth:smile",
+        "expression:neutral",
+        "expression:smug_smile",
+        "expression:stressed_grimace",
+        "expression:sad",
+        "expression:thoughtful"
+      ]
+    },
+    {
+      "gate": "anchors",
+      "view": "profile",
+      "passed": true,
+      "value": [
+        0.6629,
+        0.0139
+      ],
+      "limit": {
+        "along": [
+          0.54,
+          0.8
+        ],
+        "front": 0.09,
+        "midline": 0.03
+      },
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "mouth_anchor",
+      "view": "profile",
+      "passed": false,
+      "value": [
+        19.4008,
+        12.432
+      ],
+      "limit": 12.432,
+      "note": "mouth 19px from the nose-chin seat",
+      "marks": [
+        "mouth:X"
+      ]
+    },
+    {
+      "gate": "mouth_inside",
+      "view": "profile",
+      "passed": false,
+      "value": 1.0,
+      "limit": 0.0,
+      "note": "expression:happy sits in front of the lip; expression:ironic sits in front of the lip; expression:angry sits in front of the lip; expression:surprised sits in front of the lip",
+      "marks": [
+        "expression:happy",
+        "expression:ironic",
+        "expression:angry",
+        "expression:surprised"
+      ]
+    },
+    {
+      "gate": "mouth_halo",
+      "view": "profile",
+      "passed": true,
+      "value": [
+        0.0,
+        0.0
+      ],
+      "limit": 8.0,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "mouth_lip",
+      "view": "profile",
+      "passed": true,
+      "value": 0.9134,
+      "limit": 0.04,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "single_mouth",
+      "view": "profile",
+      "passed": true,
+      "value": 0,
+      "limit": 0,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "mouth_open",
+      "view": "profile",
+      "passed": false,
+      "value": {
+        "mouth:X": 0.0032,
+        "mouth:A": 0.0032,
+        "mouth:B": 0.029,
+        "mouth:C": 0.0452,
+        "mouth:D": 0.0387,
+        "mouth:E": 0.0452,
+        "mouth:F": 0.0194,
+        "mouth:G": 0.0355,
+        "mouth:H": 0.0452,
+        "expression:happy": 0.0419,
+        "expression:ironic": 0.0161,
+        "expression:angry": 0.0129,
+        "expression:surprised": 0.0129
+      },
+      "limit": {
+        "X": 0.06,
+        "A": 0.08,
+        "B": 0.16,
+        "G": 0.16,
+        "H": 0.17,
+        "C": 0.16,
+        "F": 0.19,
+        "E": 0.2,
+        "D": 0.24,
+        "rest": 0.24
+      },
+      "note": "mouth:X, mouth:A, expression:angry, expression:surprised",
+      "marks": [
+        "mouth:X",
+        "mouth:A",
+        "expression:angry",
+        "expression:surprised"
+      ]
+    },
+    {
+      "gate": "mouth_range",
+      "view": "profile",
+      "passed": false,
+      "value": 0.0355,
+      "limit": 0.06,
+      "note": "speech barely opens",
+      "marks": [
+        "mouth:D"
+      ]
+    },
+    {
+      "gate": "erased_mouth",
+      "view": "profile",
+      "passed": true,
+      "value": [
+        0.0,
+        0.0024
+      ],
+      "limit": [
+        0.012,
+        0.08
+      ],
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "brows",
+      "view": "profile",
+      "passed": true,
+      "value": {
+        "eyeOverlap": 0.0,
+        "residue": 0.0,
+        "scars": 2
+      },
+      "limit": {
+        "eyeOverlap": 0.04,
+        "residue": 0.1,
+        "scars": 25.0
+      },
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "eyes",
+      "view": "profile",
+      "passed": false,
+      "value": {
+        "irisHidden": 0.2712,
+        "irisAside": 0.0295,
+        "closedBare": 0.3177,
+        "halfCover": 0.4057
+      },
+      "limit": {
+        "closedBare": 0.06,
+        "halfCover": [
+          0.2,
+          0.92
+        ]
+      },
+      "note": "iris leaves the socket; closed lid leaves 32% of the eye open",
+      "marks": [
+        "lid:closed",
+        "lid:open"
+      ]
+    },
+    {
+      "gate": "cutout",
+      "view": "profile",
+      "passed": true,
+      "value": {
+        "head": 0.0,
+        "torso": 0.0
+      },
+      "limit": 0.03,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "body",
+      "view": "profile",
+      "passed": true,
+      "value": false,
+      "limit": false,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "true_front",
+      "view": "front",
+      "passed": true,
+      "value": {
+        "skew": -0.0343,
+        "eyeRatio": 0.9667,
+        "flipDistance": 9.5529
+      },
+      "limit": {
+        "skew": 0.1,
+        "eyeRatio": 0.8,
+        "flipDistance": 2.0
+      },
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "side_mouths",
+      "view": "pack",
+      "passed": true,
+      "value": 0,
+      "limit": 0,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "mouth_style",
+      "view": "front",
+      "passed": false,
+      "value": 0.0,
+      "limit": 14.0,
+      "note": "mouth:X is a flat black mouth; mouth:A is a flat black mouth; mouth:E is a flat black mouth; mouth:F is a flat black mouth; expression:neutral is a flat black mouth; expression:sad is a flat black mouth; expression:surprised is a flat black mouth; expression:thoughtful is a flat black mouth",
+      "marks": [
+        "mouth:X",
+        "mouth:A",
+        "mouth:E",
+        "mouth:F",
+        "expression:neutral",
+        "expression:sad",
+        "expression:surprised",
+        "expression:thoughtful"
+      ]
+    },
+    {
+      "gate": "mouth_style",
+      "view": "left",
+      "passed": false,
+      "value": 2.5173,
+      "limit": 14.0,
+      "note": "mouth:X is a flat black mouth; mouth:A is a flat black mouth; mouth:C has no teeth; mouth:D has no teeth; mouth:F is a flat black mouth; expression:neutral is a flat black mouth; expression:sad is a flat black mouth; expression:surprised is a flat black mouth; expression:thoughtful is a flat black mouth",
+      "marks": [
+        "mouth:X",
+        "mouth:A",
+        "mouth:C",
+        "mouth:D",
+        "mouth:F",
+        "expression:neutral",
+        "expression:sad",
+        "expression:surprised",
+        "expression:thoughtful"
+      ]
+    },
+    {
+      "gate": "mouth_style",
+      "view": "right",
+      "passed": false,
+      "value": 2.5173,
+      "limit": 14.0,
+      "note": "mouth:X is a flat black mouth; mouth:A is a flat black mouth; mouth:C has no teeth; mouth:D has no teeth; mouth:F is a flat black mouth; expression:neutral is a flat black mouth; expression:sad is a flat black mouth; expression:surprised is a flat black mouth; expression:thoughtful is a flat black mouth",
+      "marks": [
+        "mouth:X",
+        "mouth:A",
+        "mouth:C",
+        "mouth:D",
+        "mouth:F",
+        "expression:neutral",
+        "expression:sad",
+        "expression:surprised",
+        "expression:thoughtful"
+      ]
+    },
+    {
+      "gate": "mouth_style",
+      "view": "profile",
+      "passed": false,
+      "value": 64.7307,
+      "limit": 14.0,
+      "note": "mouth:A is a flat black mouth; mouth:B leaves the front palette; mouth:C leaves the front palette; mouth:D leaves the front palette; mouth:E is a flat black mouth; mouth:G leaves the front palette; mouth:H leaves the front palette; expression:happy has no teeth; expression:ironic is outside the lip palette; expression:angry is outside the lip palette; expression:surprised is a flat black mouth",
+      "marks": [
+        "mouth:A",
+        "mouth:B",
+        "mouth:C",
+        "mouth:D",
+        "mouth:E",
+        "mouth:G",
+        "mouth:H",
+        "expression:happy",
+        "expression:ironic",
+        "expression:angry",
+        "expression:surprised"
+      ]
+    },
+    {
+      "gate": "jaw_edge",
+      "view": "front",
+      "passed": true,
+      "value": 0.0345,
+      "limit": 0.1,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "jaw_edge",
+      "view": "left",
+      "passed": true,
+      "value": 0.0658,
+      "limit": 0.1,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "jaw_edge",
+      "view": "right",
+      "passed": true,
+      "value": 0.0658,
+      "limit": 0.1,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "jaw_edge",
+      "view": "profile",
+      "passed": true,
+      "value": 0.038,
+      "limit": 0.1,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "anchors",
+      "view": "left/right",
+      "passed": true,
+      "value": 0,
+      "limit": 0,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "scale",
+      "view": "left",
+      "passed": true,
+      "value": [
+        1.1433,
+        0.0002
+      ],
+      "limit": [
+        0.15,
+        0.015
+      ],
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "scale",
+      "view": "right",
+      "passed": true,
+      "value": [
+        1.1433,
+        0.0002
+      ],
+      "limit": [
+        0.15,
+        0.015
+      ],
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "scale",
+      "view": "profile",
+      "passed": false,
+      "value": [
+        1.408,
+        0.0673
+      ],
+      "limit": [
+        0.15,
+        0.015
+      ],
+      "note": "face is 1.41x the front; eye line moves +129px",
+      "marks": []
+    },
+    {
+      "gate": "skin",
+      "view": "left",
+      "passed": true,
+      "value": 1.3351,
+      "limit": 8.0,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "skin",
+      "view": "right",
+      "passed": true,
+      "value": 1.3433,
+      "limit": 8.0,
+      "note": "",
+      "marks": []
+    },
+    {
+      "gate": "skin",
+      "view": "profile",
+      "passed": true,
+      "value": 1.2807,
+      "limit": 8.0,
+      "note": "",
+      "marks": []
+    }
+  ],
+  "repairs": {},
+  "views": {
+    "front": {
+      "packView": "front",
+      "eyeLine": 639.8,
+      "chin": 860.0,
+      "face": 220.2,
+      "mouth": [
+        517.5,
+        788.5
+      ],
+      "eyes": [
+        [
+          428,
+          633,
+          486,
+          654
+        ],
+        [
+          555,
+          631,
+          615,
+          653
+        ]
+      ],
+      "mouthAnchor": {
+        "nose": [
+          521.3,
+          756.0
+        ],
+        "chin": [
+          522.0,
+          857.0
+        ],
+        "seat": [
+          521.3,
+          793.9
+        ],
+        "width": 318.0,
+        "tilt": -0.39,
+        "scale": 1.0,
+        "offset": [
+          0.0,
+          0.0
+        ]
+      },
+      "mouthScale": 1.0,
+      "mouthOffset": [
+        0.0,
+        0.0
+      ]
+    },
+    "three_quarter_left": {
+      "packView": "left",
+      "eyeLine": 640.3,
+      "chin": 892.0,
+      "face": 251.7,
+      "mouth": [
+        455.0,
+        812.0
+      ],
+      "eyes": [
+        [
+          349,
+          635,
+          398,
+          655
+        ],
+        [
+          464,
+          631,
+          526,
+          654
+        ]
+      ],
+      "mouthAnchor": {
+        "nose": [
+          421.7,
+          760.0
+        ],
+        "chin": [
+          443.5,
+          894.0
+        ],
+        "seat": [
+          421.7,
+          810.2
+        ],
+        "width": 319.0,
+        "tilt": -9.25,
+        "scale": 1.0,
+        "offset": [
+          0.0,
+          0.0
+        ]
+      },
+      "mouthScale": 1.0,
+      "mouthOffset": [
+        0.0,
+        0.0
+      ]
+    },
+    "three_quarter_right": {
+      "packView": "right",
+      "eyeLine": 640.3,
+      "chin": 892.0,
+      "face": 251.7,
+      "mouth": [
+        625.0,
+        812.0
+      ],
+      "eyes": [
+        [
+          554,
+          631,
+          616,
+          654
+        ],
+        [
+          682,
+          635,
+          731,
+          655
+        ]
+      ],
+      "mouthAnchor": {
+        "nose": [
+          657.3,
+          760.0
+        ],
+        "chin": [
+          635.5,
+          894.0
+        ],
+        "seat": [
+          657.3,
+          810.2
+        ],
+        "width": 319.0,
+        "tilt": 9.25,
+        "scale": 1.0,
+        "offset": [
+          0.0,
+          0.0
+        ]
+      },
+      "mouthScale": 1.0,
+      "mouthOffset": [
+        0.0,
+        0.0
+      ]
+    },
+    "profile": {
+      "packView": "profile",
+      "eyeLine": 769.0,
+      "chin": 1079.0,
+      "face": 310.0,
+      "mouth": [
+        254.0,
+        974.5
+      ],
+      "eyes": [
+        [
+          313,
+          760,
+          358,
+          786
+        ]
+      ],
+      "mouthAnchor": {
+        "nose": [
+          244.0,
+          945.0
+        ],
+        "chin": [
+          303.5,
+          1068.0
+        ],
+        "seat": [
+          264.0,
+          991.1
+        ],
+        "width": 414.4,
+        "tilt": 0.0,
+        "scale": 1.0,
+        "offset": [
+          0.0,
+          0.0
+        ]
+      },
+      "mouthScale": 1.0,
+      "mouthOffset": [
+        0.0,
+        0.0
+      ]
+    }
+  },
+  "columns": [
+    {
+      "id": "mouth:X",
+      "group": "mouth",
+      "label": "X"
+    },
+    {
+      "id": "mouth:A",
+      "group": "mouth",
+      "label": "A"
+    },
+    {
+      "id": "mouth:B",
+      "group": "mouth",
+      "label": "B"
+    },
+    {
+      "id": "mouth:C",
+      "group": "mouth",
+      "label": "C"
+    },
+    {
+      "id": "mouth:D",
+      "group": "mouth",
+      "label": "D"
+    },
+    {
+      "id": "mouth:E",
+      "group": "mouth",
+      "label": "E"
+    },
+    {
+      "id": "mouth:F",
+      "group": "mouth",
+      "label": "F"
+    },
+    {
+      "id": "mouth:G",
+      "group": "mouth",
+      "label": "G"
+    },
+    {
+      "id": "mouth:H",
+      "group": "mouth",
+      "label": "H"
+    },
+    {
+      "id": "mouth:smile",
+      "group": "mouth",
+      "label": "smile"
+    },
+    {
+      "id": "eyes:open",
+      "group": "eyes",
+      "label": "open"
+    },
+    {
+      "id": "eyes:half",
+      "group": "eyes",
+      "label": "half"
+    },
+    {
+      "id": "eyes:closed",
+      "group": "eyes",
+      "label": "closed"
+    },
+    {
+      "id": "eyes:gaze_left",
+      "group": "eyes",
+      "label": "gaze_left"
+    },
+    {
+      "id": "eyes:gaze_right",
+      "group": "eyes",
+      "label": "gaze_right"
+    },
+    {
+      "id": "eyes:gaze_camera",
+      "group": "eyes",
+      "label": "gaze_camera"
+    },
+    {
+      "id": "brows:neutral",
+      "group": "brows",
+      "label": "neutral"
+    },
+    {
+      "id": "brows:raised_max",
+      "group": "brows",
+      "label": "raised_max"
+    },
+    {
+      "id": "brows:frown",
+      "group": "brows",
+      "label": "frown"
+    },
+    {
+      "id": "expression:neutral",
+      "group": "expression",
+      "label": "neutral"
+    },
+    {
+      "id": "expression:happy",
+      "group": "expression",
+      "label": "happy"
+    },
+    {
+      "id": "expression:smug_smile",
+      "group": "expression",
+      "label": "smug_smile"
+    },
+    {
+      "id": "expression:ironic",
+      "group": "expression",
+      "label": "ironic"
+    },
+    {
+      "id": "expression:angry",
+      "group": "expression",
+      "label": "angry"
+    },
+    {
+      "id": "expression:stressed_grimace",
+      "group": "expression",
+      "label": "stressed_grimace"
+    },
+    {
+      "id": "expression:sad",
+      "group": "expression",
+      "label": "sad"
+    },
+    {
+      "id": "expression:surprised",
+      "group": "expression",
+      "label": "surprised"
+    },
+    {
+      "id": "expression:thoughtful",
+      "group": "expression",
+      "label": "thoughtful"
+    }
+  ]
+}
