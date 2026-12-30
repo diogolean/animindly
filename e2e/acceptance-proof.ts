@@ -7,18 +7,32 @@ export const ACCEPTANCE_TITLES = [
   "creates a character from a prompt",
   "monologue episode yields a playable video",
   "two-character dialogue episode yields a playable video",
+  "library Einstein episode yields a playable video",
 ] as const;
 
 export const TITLE_BOTH_EINSTEINS = "Einstein cards show a face, not Pending";
 export const TITLE_CHARACTER = "creates a character from a prompt";
 export const TITLE_EPISODE = "monologue episode yields a playable video";
 export const TITLE_DIALOGUE = "two-character dialogue episode yields a playable video";
+export const TITLE_EINSTEIN_EPISODE = "library Einstein episode yields a playable video";
 
 export type AcceptanceTestRecord = {
   title: string;
   project: string;
   status: string;
   error: string | null;
+};
+
+export type AcceptanceEpisodeProof = {
+  job_id: string;
+  rigged: boolean[];
+  mouths_measured: number;
+  frame_qa_pass: boolean;
+  duration_ms: number;
+};
+
+export type AcceptanceEpisodeRecord = AcceptanceEpisodeProof & {
+  kind?: string;
 };
 
 export type AcceptanceProof = {
@@ -32,7 +46,32 @@ export type AcceptanceProof = {
   screenshots: string[];
   run_at: string;
   tests: AcceptanceTestRecord[];
+  episodes: AcceptanceEpisodeProof[];
 };
+
+export function episodeQaHolds(episode: AcceptanceEpisodeProof | undefined): boolean {
+  if (!episode) return false;
+  if (!episode.job_id) return false;
+  if (!Array.isArray(episode.rigged) || episode.rigged.length === 0) return false;
+  if (!episode.rigged.every((value) => value === true)) return false;
+  if (!(episode.mouths_measured > 0)) return false;
+  if (episode.frame_qa_pass !== true) return false;
+  return Number.isFinite(episode.duration_ms);
+}
+
+function episodeOfKind(episodes: AcceptanceEpisodeRecord[], kind: string): AcceptanceEpisodeRecord | undefined {
+  return episodes.find((episode) => episode.kind === kind);
+}
+
+function proofEpisodes(episodes: AcceptanceEpisodeRecord[]): AcceptanceEpisodeProof[] {
+  return episodes.map((episode) => ({
+    job_id: episode.job_id,
+    rigged: episode.rigged,
+    mouths_measured: episode.mouths_measured,
+    frame_qa_pass: episode.frame_qa_pass,
+    duration_ms: episode.duration_ms,
+  }));
+}
 
 export function titlePassedInBothProjects(tests: AcceptanceTestRecord[], title: string): boolean {
   return ACCEPTANCE_PROJECTS.every((project) =>
@@ -56,6 +95,7 @@ export function buildAcceptanceProof(input: {
   tests: AcceptanceTestRecord[];
   screenshots: string[];
   runAt: string;
+  episodes?: AcceptanceEpisodeRecord[];
 }): AcceptanceProof {
   const tests = input.tests.map((test) => ({
     title: test.title,
@@ -63,17 +103,22 @@ export function buildAcceptanceProof(input: {
     status: test.status,
     error: test.error,
   }));
+  const episodes = input.episodes ?? [];
+  const monologueOk = episodeQaHolds(episodeOfKind(episodes, "monologue"));
+  const dialogueOk = episodeQaHolds(episodeOfKind(episodes, "dialogue"));
+  const einsteinOk = episodeQaHolds(episodeOfKind(episodes, "einstein"));
   return {
     base_url: input.baseUrl,
     tool: "playwright",
-    passed: allTestsRanAndPassed(tests),
+    passed: allTestsRanAndPassed(tests) && monologueOk && dialogueOk && einsteinOk,
     both_einsteins_visible: titlePassedInBothProjects(tests, TITLE_BOTH_EINSTEINS),
     character_created: titlePassedInBothProjects(tests, TITLE_CHARACTER),
-    episode_created: titlePassedInBothProjects(tests, TITLE_EPISODE),
-    dialogue_created: titlePassedInBothProjects(tests, TITLE_DIALOGUE),
+    episode_created: titlePassedInBothProjects(tests, TITLE_EPISODE) && monologueOk,
+    dialogue_created: titlePassedInBothProjects(tests, TITLE_DIALOGUE) && dialogueOk,
     screenshots: [...input.screenshots],
     run_at: input.runAt,
     tests,
+    episodes: proofEpisodes(episodes),
   };
 }
 

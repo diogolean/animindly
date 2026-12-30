@@ -4,8 +4,10 @@ import type { FullConfig, Reporter, TestCase, TestResult } from "@playwright/tes
 import {
   buildAcceptanceProof,
   redactSecrets,
+  type AcceptanceEpisodeRecord,
   type AcceptanceTestRecord,
 } from "./acceptance-proof";
+import { readAcceptanceEpisodes } from "./acceptance-state";
 
 function acceptanceOutPath(): string {
   return process.env.ANIMINDLY_ACCEPTANCE_OUT?.trim() ?? "";
@@ -56,11 +58,13 @@ export default class AcceptanceReporter implements Reporter {
   async onEnd() {
     const out = acceptanceOutPath();
     if (!out) return;
+    const episodes = (await readAcceptanceEpisodes()) as AcceptanceEpisodeRecord[];
     const proof = buildAcceptanceProof({
       baseUrl: baseUrlFrom(this.config),
       tests: this.tests,
       screenshots: [...this.screenshots],
       runAt: new Date().toISOString(),
+      episodes,
     });
     await mkdir(path.dirname(path.resolve(out)), { recursive: true });
     await writeFile(out, `${JSON.stringify(proof, null, 2)}\n`, "utf8");

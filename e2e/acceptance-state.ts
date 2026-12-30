@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import type { AcceptanceEpisodeRecord } from "./acceptance-jobs";
 
 export const CREATE_PROJECT = "desktop";
 export const AVATAR_TIMEOUT_MS = 6 * 60_000;
@@ -13,6 +14,8 @@ export type AcceptanceRunState = {
   characterName?: string;
   monologueVideoUrl?: string;
   dialogueVideoUrl?: string;
+  einsteinVideoUrl?: string;
+  episodes?: AcceptanceEpisodeRecord[];
 };
 
 export function isCreateProject(projectName: string): boolean {
@@ -35,8 +38,22 @@ export async function readAcceptanceRunState(): Promise<AcceptanceRunState> {
 }
 
 export async function writeAcceptanceRunState(patch: AcceptanceRunState): Promise<AcceptanceRunState> {
-  const next = { ...(await readAcceptanceRunState()), ...patch };
+  const current = await readAcceptanceRunState();
+  const next = { ...current, ...patch };
+  if (patch.episodes) {
+    const merged = [...(current.episodes ?? [])];
+    for (const episode of patch.episodes) {
+      const index = merged.findIndex((item) => item.kind === episode.kind);
+      if (index >= 0) merged[index] = episode;
+      else merged.push(episode);
+    }
+    next.episodes = merged;
+  }
   await mkdir(path.dirname(STATE_PATH), { recursive: true });
   await writeFile(STATE_PATH, `${JSON.stringify(next, null, 2)}\n`, "utf8");
   return next;
+}
+
+export async function readAcceptanceEpisodes(): Promise<AcceptanceEpisodeRecord[]> {
+  return (await readAcceptanceRunState()).episodes ?? [];
 }
