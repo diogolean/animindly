@@ -2,6 +2,12 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import {
+  assertFinishedEpisodeJob,
+  readJobFromBrowser,
+  watchBrowserJobs,
+  type AcceptanceEpisodeKind,
+} from "./acceptance-jobs";
+import {
   AVATAR_POLL_KEY,
   AVATAR_TIMEOUT_MS,
   EPISODE_TIMEOUT_MS,
@@ -24,6 +30,8 @@ const CHARACTER_PROMPT = "Luna speaks about astronomy";
 const CHARACTER_NAME = "Luna";
 const MONOLOGUE_PROMPT = "Luna talks about the moon";
 const DIALOGUE_PROMPT = "Uma conversa entre Luna e Orion sobre viver em Marte";
+const EINSTEIN_PROMPT = "Einstein talks about curiosity";
+const REALISTIC_EINSTEIN = /Albert\s+Einstein|Einstein\s+(realista|realistic)/i;
 
 const pageErrors = new WeakMap<Page, string[]>();
 
@@ -79,7 +87,7 @@ test("Einstein cards show a face, not Pending", async ({ page }, info) => {
   await expect(page.getByTestId("my-characters")).toBeVisible();
   await expect(page.getByTestId("character-card").first()).toBeVisible({ timeout: 30_000 });
 
-  const realistic = page.getByTestId("character-card").filter({ hasText: /Albert\s+Einstein|Einstein\s+(realista|realistic)/i });
+  const realistic = page.getByTestId("character-card").filter({ hasText: REALISTIC_EINSTEIN });
   const charge = page.getByTestId("character-card").filter({ hasText: /Einstein\s+charge/i });
   await expect(realistic, "realistic Einstein card").toHaveCount(1);
   await expect(charge, "charge Einstein card").toHaveCount(1);
@@ -111,13 +119,13 @@ test("monologue episode yields a playable video", async ({ page }, info) => {
   test.setTimeout(EPISODE_TIMEOUT_MS + 90_000);
   await login(page);
   if (isCreateProject(info.project.name)) {
+    const jobs = watchBrowserJobs(page);
     await generateEpisode(page, MONOLOGUE_PROMPT, 1);
     const videoUrl = await expectPlayableVideo(page.getByTestId("core-player"));
-    await writeAcceptanceRunState({ monologueVideoUrl: videoUrl });
+    const episode = assertFinishedEpisodeJob(await waitForDoneJob(jobs), "monologue");
+    await writeAcceptanceRunState({ monologueVideoUrl: videoUrl, episodes: [episode] });
   } else {
-    const state = await readAcceptanceRunState();
-    expect(state.monologueVideoUrl, "monologue video from the create project").toBeTruthy();
-    await viewSavedEpisode(page, state.monologueVideoUrl ?? "");
+    await viewSavedEpisodeJob(page, "monologue", "monologueVideoUrl");
   }
   await expectNoHorizontalOverflow(page);
   await snap(page, info, "monologue");
@@ -128,18 +136,36 @@ test("two-character dialogue episode yields a playable video", async ({ page }, 
   test.setTimeout(EPISODE_TIMEOUT_MS + 90_000);
   await login(page);
   if (isCreateProject(info.project.name)) {
+    const jobs = watchBrowserJobs(page);
     await generateEpisode(page, DIALOGUE_PROMPT, 2);
     await expect(page.getByTestId("transcript")).toContainText(/Luna/i);
     await expect(page.getByTestId("transcript")).toContainText(/Orion/i);
     const videoUrl = await expectPlayableVideo(page.getByTestId("core-player"));
-    await writeAcceptanceRunState({ dialogueVideoUrl: videoUrl });
+    const episode = assertFinishedEpisodeJob(await waitForDoneJob(jobs), "dialogue");
+    expect(episode.rigged.length, "dialogue result.rigged").toBeGreaterThan(1);
+    await writeAcceptanceRunState({ dialogueVideoUrl: videoUrl, episodes: [episode] });
   } else {
-    const state = await readAcceptanceRunState();
-    expect(state.dialogueVideoUrl, "dialogue video from the create project").toBeTruthy();
-    await viewSavedEpisode(page, state.dialogueVideoUrl ?? "");
+    await viewSavedEpisodeJob(page, "dialogue", "dialogueVideoUrl");
   }
   await expectNoHorizontalOverflow(page);
   await snap(page, info, "dialogue");
+});
+
+test("library Einstein episode yields a playable video", async ({ page }, info) => {
+  test.skip(!CAN_LOGIN, "Set ANIMINDLY_E2E_EMAIL and ANIMINDLY_E2E_PASSWORD to generate a library Einstein episode");
+  test.setTimeout(EPISODE_TIMEOUT_MS + 90_000);
+  await login(page);
+  if (isCreateProject(info.project.name)) {
+    const jobs = watchBrowserJobs(page);
+    await generateLibraryEinsteinEpisode(page);
+    const videoUrl = await expectPlayableVideo(page.getByTestId("core-player"));
+    const episode = assertFinishedEpisodeJob(await waitForDoneJob(jobs), "einstein");
+    await writeAcceptanceRunState({ einsteinVideoUrl: videoUrl, episodes: [episode] });
+  } else {
+    await viewSavedEpisodeJob(page, "einstein", "einsteinVideoUrl");
+  }
+  await expectNoHorizontalOverflow(page);
+  await snap(page, info, "einstein-episode");
 });
 
 async function open(page: Page, pathname: string) {
@@ -269,8 +295,27 @@ async function faceLoaded(root: Locator): Promise<boolean> {
   }).catch(() => false);
 }
 
-async function generateEpisode(page: Page, prompt: string, characters: number) {
-  await open(page, "/");
+async function waitForDoneJob(jobs: ReturnType<typeof watchBrowserJobs>) {
+  await expect.poll(async () => Boolean(await jobs.lastDone()), { timeout: 15_000 }).toBeTruthy();
+  return jobs.lastDone();
+}
+
+async function generateLibraryEinsteinEpisode(page: Page) {
+  await open(page, "/characters");
+  await expect(page.getByTestId("character-card").first()).toBeVisible({ timeout: 30_000 });
+  const realistic = page.getByTestId("character-card").filter({ hasText: REALISTIC_EINSTEIN });
+  await expect(realistic, "realistic Einstein card").toHaveCount(1);
+  await realistic.click();
+  await expect(page.getByTestId("character-detail")).toBeVisible();
+  await expect(page.getByRole("heading", { name: REALISTIC_EINSTEIN })).toBeVisible();
+  await page.getByTestId("use-video").click();
+  await expect(page.getByTestId("library-character")).toContainText(/Einstein/i);
+  await expect(page.getByTestId("library-character")).not.toContainText(/Luna/i);
+  await generateEpisode(page, EINSTEIN_PROMPT, 1, { alreadyOpen: true });
+}
+
+async function generateEpisode(page: Page, prompt: string, characters: number, options?: { alreadyOpen?: boolean }) {
+  if (!options?.alreadyOpen) await open(page, "/");
   await page.getByTestId("creation-prompt").fill(prompt);
   await expect(page.getByTestId("generate")).toBeEnabled({ timeout: 15_000 });
   await page.getByTestId("generate").click();
@@ -298,6 +343,20 @@ async function generateEpisode(page: Page, prompt: string, characters: number) {
   }
   await expect(page.getByTestId("render-result")).toBeVisible();
   await expect(page.getByTestId("core-player"), "episode must finish as a video element").toBeVisible();
+}
+
+async function viewSavedEpisodeJob(
+  page: Page,
+  kind: AcceptanceEpisodeKind,
+  videoKey: "monologueVideoUrl" | "dialogueVideoUrl" | "einsteinVideoUrl",
+) {
+  const state = await readAcceptanceRunState();
+  const videoUrl = state[videoKey];
+  const saved = state.episodes?.find((episode) => episode.kind === kind);
+  expect(videoUrl, `${kind} video from the create project`).toBeTruthy();
+  expect(saved?.job_id, `${kind} job id from the create project`).toBeTruthy();
+  await viewSavedEpisode(page, videoUrl ?? "");
+  assertFinishedEpisodeJob(await readJobFromBrowser(page, saved?.job_id ?? ""), kind);
 }
 
 async function viewSavedEpisode(page: Page, videoUrl: string) {

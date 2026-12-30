@@ -29,7 +29,9 @@ When `ANIMINDLY_ACCEPTANCE_OUT` is set, the suite writes its own JSON proof to t
 - Zero uncaught page errors and zero horizontal overflow in both projects
 - After login: both Einstein cards (realistic and charge) show a loaded face and not `Pending`
 - A character request from a prompt passes only when a finished avatar with a loaded face is shown. A block message, a progress state, or a labeled fixture fails the step. The assertion error includes the visible block text
-- A monologue episode and a two-character dialogue episode pass only when the video element has loaded metadata, duration greater than 0, and `currentTime` advances after play
+- A monologue episode, a two-character dialogue episode, and a library Einstein episode pass only when the video element has loaded metadata, duration greater than 0, and `currentTime` advances after play
+- Every generated episode also reads the finished job from the browser `GET /api/jobs/<id>` response and requires `status` `done`, every `result.rigged` entry `true`, `result.frameQa.mouthsMeasured` greater than 0, and `result.frameQa.pass` true. A playable placeholder with `rigged: [false]` fails
+- The library Einstein episode starts from the existing realistic Einstein card, separate from the newly created character
 - Paid creation runs once, on desktop. Mobile signs in and views the same avatar and videos
 
 Avatar generation waits up to 6 minutes. Each episode waits up to 6 minutes.
@@ -49,10 +51,11 @@ The proof JSON has this shape:
   "dialogue_created": true,
   "screenshots": [],
   "run_at": "2026-12-30T15:00:00.000Z",
-  "tests": [{ "title": "…", "project": "desktop", "status": "passed", "error": null }]
+  "tests": [{ "title": "…", "project": "desktop", "status": "passed", "error": null }],
+  "episodes": [{ "job_id": "…", "rigged": [true], "mouths_measured": 4, "frame_qa_pass": true, "duration_ms": 12000 }]
 }
 ```
 
-Every boolean comes from the test results. A skipped, missing, or failed test gives `false`. `passed` is true only if all tests ran and passed in both the desktop and mobile projects.
+Every boolean comes from the test results. A skipped, missing, or failed test gives `false`. `episode_created` and `dialogue_created` are true only when those tests passed and the matching job QA fields hold. `passed` is true only if all tests ran and passed in both the desktop and mobile projects, including the library Einstein episode.
 
 The default `npm run test:e2e` suite ignores this file so CI stays on the local mock.
