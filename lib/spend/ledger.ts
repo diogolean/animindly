@@ -4,6 +4,7 @@ import path from "node:path";
 import { databaseUrl, onVercel } from "../accounts/config";
 import { dataDir } from "../accounts/paths";
 import type { SpendOperation } from "./catalog";
+import { CORE_CHARACTER_TIMEOUT_MS } from "./policy";
 import { sqlFor, type SqlQuery } from "./sql";
 
 export type SpendStatus = "reserved" | "succeeded" | "failed" | "timeout" | "blocked" | "uncertain" | "replay" | "read";
@@ -734,15 +735,24 @@ function entryFrom(row: Record<string, unknown>): SpendEntry {
 
 /** Releases reservations that outlived the timeout. Cost stays unknown, not zero. */
 export async function reconcileStale(timeoutMs: number): Promise<number> {
-  const cutoff = Date.now() - timeoutMs;
+  const now = Date.now();
+  const cutoff = now - timeoutMs;
+  const characterCutoff = now - CORE_CHARACTER_TIMEOUT_MS;
   if (usesPostgres()) {
     const db = await ready();
-    const rows = await db`SELECT id FROM animind_spend_entries WHERE status = 'reserved' AND created_at < ${new Date(cutoff).toISOString()}::timestamptz`;
+    const rows = await db`SELECT id FROM animind_spend_entries
+      WHERE status = 'reserved' AND created_at < CASE
+        WHEN operation = 'character' AND provider = 'core' THEN ${new Date(characterCutoff).toISOString()}::timestamptz
+        ELSE ${new Date(cutoff).toISOString()}::timestamptz
+      END`;
     for (const row of rows) await settle(String(row.id), { status: "uncertain", block: "timeout" });
     return rows.length;
   }
   const { entries } = await listEntries();
-  const stale = entries.filter((entry) => entry.status === "reserved" && Date.parse(entry.createdAt) < cutoff);
+  const stale = entries.filter((entry) => {
+    const coreCharacter = entry.operation === "character" && entry.provider === "core";
+    return entry.status === "reserved" && Date.parse(entry.createdAt) < (coreCharacter ? characterCutoff : cutoff);
+  });
   for (const entry of stale) await settle(entry.id, { status: "uncertain", block: "timeout" });
   return stale.length;
 }
