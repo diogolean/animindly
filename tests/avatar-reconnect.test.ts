@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, beforeEach, it } from "node:test";
-import { avatarReconnect, coreAvatarIdentity, readAvatarAttempt, rememberedAvatarPoll, submitCoreAvatar } from "../lib/avatar-core";
+import { avatarReconnect, avatarSubmission, coreAvatarIdentity, readAvatarAttempt, rememberedAvatarPoll, submitCoreAvatar } from "../lib/avatar-core";
 import { ownsResource } from "../lib/accounts/owned";
 import { apiErrorMessage } from "../lib/i18n";
 
@@ -63,6 +63,9 @@ beforeEach(() => {
 it("reconnects during a dropped POST, isolates owners and delivers the saved puppet without another build", async (t) => {
   assert.equal(maxDuration, 300);
   let calls = 0;
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  let accepted = false;
   let release!: () => void;
   const waiting = new Promise<void>((resolve) => { release = resolve; });
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
@@ -70,7 +73,7 @@ it("reconnects during a dropped POST, isolates owners and delivers the saved pup
       assert.ok(rememberedAvatarPoll(storage), "poll handle must be saved before fetch");
       assert.equal(new Headers(init.headers).has("x-animind-admin"), false);
       const response = await POST(new Request(`https://web.invalid${url}`, init));
-      assert.equal(response.status, 202);
+      accepted = response.status === 202;
       throw new TypeError("lost browser response");
     }
     if (url.startsWith("/api/avatars?")) {
@@ -91,8 +94,10 @@ it("reconnects during a dropped POST, isolates owners and delivers the saved pup
     return Response.json(puppet);
   });
   assert.deepEqual(await submitCoreAvatar(storage, body, signal), { pending: true });
+  assert.ok(accepted);
   assert.equal(scheduled.length, 1);
   const running = scheduled[0]();
+  now += 270_000;
   const spec = avatarReconnect(rememberedAvatarPoll(storage))!;
   assert.deepEqual(await readAvatarAttempt(spec.path, signal), { pending: true });
   assert.equal((await post()).status, 202);
@@ -134,8 +139,36 @@ it("stores only a localized failure code on build errors, including on reconnect
     assert.deepEqual(error, { code: "avatar_build_failed", error: "A geração do avatar falhou" });
     assert.match(apiErrorMessage("en", error), /generation failed/);
     assert.match(apiErrorMessage("pt-BR", error), /geração do avatar falhou/);
+    const id = avatarSubmission(input.prompt, input.language).pollId;
+    assert.deepEqual(await (await get(id)).json(), error);
     assert.deepEqual(await (await post(input)).json(), error);
     assert.equal(calls, 1);
     mock.mock.restore();
   }
+});
+
+it("bounds an uncertain upstream result and never reopens a paid claim, even after timeout", async (t) => {
+  const input = { ...body, prompt: "A speech by Grace" };
+  const { pollId } = avatarSubmission(input.prompt, input.language);
+  const calls: string[] = [];
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    if (url.endsWith("/health")) return Response.json({});
+    calls.push(`${init.method} ${url}`);
+    if (init.method === "POST") throw new TypeError("connection closed");
+    return Response.json({}, { status: 404 });
+  });
+  assert.equal((await post(input)).status, 504);
+  assert.equal((await get(pollId)).status, 202);
+  now += 360_000;
+  const timeout = await get(pollId);
+  assert.equal(timeout.status, 504);
+  assert.equal((await timeout.json()).code, "avatar_result_unknown");
+  assert.equal((await post(input)).status, 202);
+  assert.deepEqual(calls, [
+    "POST https://core.invalid/v1/avatars",
+    `GET https://core.invalid/v1/avatars/${pollId}`,
+    `GET https://core.invalid/v1/avatars/${pollId}`,
+  ]);
 });
