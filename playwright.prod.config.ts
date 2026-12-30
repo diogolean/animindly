@@ -10,17 +10,23 @@ export default defineConfig({
   testDir: "e2e",
   testMatch: /prod-acceptance\.spec\.ts/,
   outputDir: "test-results/prod-acceptance",
+  globalSetup: "./e2e/acceptance-setup.ts",
   fullyParallel: false,
   workers: 1,
   retries: 0,
-  timeout: 20 * 60_000,
+  timeout: 10 * 60_000,
   expect: { timeout: 20_000 },
   forbidOnly: !!process.env.CI,
-  reporter: [["list"], ["html", { open: "never", outputFolder: "playwright-report/prod" }]],
+  reporter: [
+    ["list"],
+    ["html", { open: "never", outputFolder: "playwright-report/prod" }],
+    ["./e2e/acceptance-reporter.ts"],
+  ],
   use: {
     baseURL,
     screenshot: "only-on-failure",
-    trace: "retain-on-failure",
+    // Traces capture filled login fields. Keep them off so credentials never land in artifacts.
+    trace: "off",
     video: "off",
     launchOptions: { args: ["--autoplay-policy=no-user-gesture-required"] },
   },
@@ -29,11 +35,12 @@ export default defineConfig({
       name: "desktop",
       use: {
         ...devices["Desktop Chrome"],
-        viewport: { width: 1280, height: 800 },
+        viewport: { width: 1280, height: 720 },
       },
     },
     {
       name: "mobile",
+      dependencies: ["desktop"],
       use: {
         ...devices["Desktop Chrome"],
         viewport: { width: 390, height: 844 },
