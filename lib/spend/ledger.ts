@@ -343,14 +343,14 @@ async function ready(): Promise<SqlQuery> {
   return db;
 }
 
-function usePostgres(): boolean {
+function usesPostgres(): boolean {
   return Boolean(databaseUrl());
 }
 
 export async function ledgerAvailable(): Promise<boolean> {
   if (process.env.ANIMINDLY_SPEND_LEDGER === "unavailable" || process.env.ANIMIND_SPEND_LEDGER === "unavailable") return false;
   if (onVercel() && !databaseUrl()) return false;
-  if (usePostgres()) {
+  if (usesPostgres()) {
     try {
       await ready();
       return true;
@@ -362,7 +362,7 @@ export async function ledgerAvailable(): Promise<boolean> {
 }
 
 export async function findReplay(userId: string, key: string): Promise<{ status: number; code: string; bodyHash: string } | null> {
-  if (usePostgres()) {
+  if (usesPostgres()) {
     const db = await ready();
     const rows = await db`SELECT status, code, body_hash, at FROM animind_spend_replay WHERE user_id = ${userId} AND idempotency_key = ${key} LIMIT 1`;
     const row = rows[0];
@@ -377,7 +377,7 @@ export async function findReplay(userId: string, key: string): Promise<{ status:
 }
 
 export async function saveReplay(userId: string, key: string, status: number, code: string, bodyHash = ""): Promise<void> {
-  if (usePostgres()) {
+  if (usesPostgres()) {
     const db = await ready();
     await db`INSERT INTO animind_spend_replay (user_id, idempotency_key, status, code, body_hash, at)
       VALUES (${userId}, ${key}, ${status}, ${code}, ${bodyHash}, ${new Date().toISOString()})
@@ -417,7 +417,7 @@ function hold(db: Db, scope: string, limit: number): Hold {
 
 export async function reserve(input: ReserveInput): Promise<ReserveResult> {
   const amount = input.entry.estimatedMinor ?? 0;
-  if (usePostgres()) return reservePostgres(input, amount);
+  if (usesPostgres()) return reservePostgres(input, amount);
   return exclusive(async () => {
     const db = await readDb();
     const now = Date.now();
@@ -491,7 +491,7 @@ async function reservePostgres(input: ReserveInput, amount: number): Promise<Res
 
 /** Add another attempt's estimate onto a live reservation. A refused add does not start that attempt. */
 export async function reserveMore(id: string, amount: number, globalLimit: number, userLimit: number, ratePerMin: number): Promise<ReserveResult> {
-  if (usePostgres()) {
+  if (usesPostgres()) {
     const db = await ready();
     const now = new Date().toISOString();
     const rows = await db`SELECT animind_spend_reserve_more(
@@ -530,7 +530,7 @@ export async function reserveMore(id: string, amount: number, globalLimit: numbe
 }
 
 export async function insertEntry(entry: SpendEntry): Promise<void> {
-  if (usePostgres()) {
+  if (usesPostgres()) {
     const db = await ready();
     await db`INSERT INTO animind_spend_entries (
       id, request_id, attempt, job_ref, user_id, operation, provider, model, status, block, latency_ms,
@@ -554,7 +554,7 @@ export async function insertEntry(entry: SpendEntry): Promise<void> {
 }
 
 export async function settle(id: string, patch: Partial<Pick<SpendEntry, "status" | "block" | "latencyMs" | "inputTokens" | "outputTokens" | "cachedTokens" | "thinkingTokens" | "imageCount" | "audioSeconds" | "videoSeconds" | "reportedMinor" | "jobRef" | "model" | "provider">>): Promise<void> {
-  if (usePostgres()) {
+  if (usesPostgres()) {
     const db = await ready();
     const rows = await db`SELECT estimated_minor, user_id, status FROM animind_spend_entries WHERE id = ${id} LIMIT 1`;
     const current = rows[0];
@@ -632,7 +632,7 @@ export async function settle(id: string, patch: Partial<Pick<SpendEntry, "status
 }
 
 export async function listEntries(): Promise<{ entries: SpendEntry[]; holds: Hold[]; inflight: number }> {
-  if (usePostgres()) {
+  if (usesPostgres()) {
     const db = await ready();
     const entries = await db`SELECT * FROM animind_spend_entries ORDER BY created_at DESC LIMIT 500`;
     const holds = await db`SELECT * FROM animind_spend_holds`;
@@ -657,7 +657,7 @@ export async function listEntries(): Promise<{ entries: SpendEntry[]; holds: Hol
 export async function attachUsage(jobRefValue: string, patch: Partial<Pick<SpendEntry, "inputTokens" | "outputTokens" | "cachedTokens" | "thinkingTokens" | "imageCount" | "audioSeconds" | "videoSeconds" | "reportedMinor" | "model" | "provider">>): Promise<boolean> {
   const values = [patch.inputTokens, patch.outputTokens, patch.cachedTokens, patch.thinkingTokens, patch.imageCount, patch.audioSeconds, patch.videoSeconds, patch.reportedMinor, patch.model, patch.provider];
   if (values.every((value) => value === null || value === undefined)) return false;
-  if (usePostgres()) {
+  if (usesPostgres()) {
     const db = await ready();
     const rows = await db`UPDATE animind_spend_entries SET
       input_tokens = COALESCE(input_tokens, ${patch.inputTokens ?? null}),
@@ -735,7 +735,7 @@ function entryFrom(row: Record<string, unknown>): SpendEntry {
 /** Releases reservations that outlived the timeout. Cost stays unknown, not zero. */
 export async function reconcileStale(timeoutMs: number): Promise<number> {
   const cutoff = Date.now() - timeoutMs;
-  if (usePostgres()) {
+  if (usesPostgres()) {
     const db = await ready();
     const rows = await db`SELECT id FROM animind_spend_entries WHERE status = 'reserved' AND created_at < ${new Date(cutoff).toISOString()}::timestamptz`;
     for (const row of rows) await settle(String(row.id), { status: "uncertain", block: "timeout" });

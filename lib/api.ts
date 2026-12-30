@@ -30,17 +30,17 @@ export class ApiError extends Error {
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const r = await fetch(url, { ...init, headers: { "content-type": "application/json", ...init?.headers } });
   const data = (await r.json().catch(() => ({}))) as { error?: string; code?: string };
-  if (!r.ok) throw new ApiError(r.status, data.code ?? "", data.error ?? "");
+  if (!r.ok) throw new ApiError(r.status, data?.code || (r.status === 402 ? "budget" : r.status === 504 ? "timeout" : "request"), data?.error ?? "");
   return data as T;
 }
 
-export const createCharacter = (body: CreateCharacterRequest) =>
-  call<Character>("/api/characters", { method: "POST", body: JSON.stringify(body) });
+export const createCharacter = (body: CreateCharacterRequest, signal?: AbortSignal) =>
+  call<Character>("/api/characters", { method: "POST", body: JSON.stringify(body), signal });
 
 export const createPreview = (body: CharacterPreviewRequest) =>
   call<CharacterPreview>("/api/preview", { method: "POST", body: JSON.stringify(body) });
 
-export const startRender = (body: RenderRequest) => call<RenderJob>("/api/render", { method: "POST", body: JSON.stringify(body) });
+export const startRender = (body: RenderRequest, signal?: AbortSignal) => call<RenderJob>("/api/render", { method: "POST", body: JSON.stringify(body), signal });
 
 export const planCreation = (body: CreationPlanRequest) =>
   call<CreationPlan>("/api/plan", { method: "POST", body: JSON.stringify(body) });
@@ -75,23 +75,46 @@ export const getTones = () => call<ToneCatalog>("/api/tones");
 export const getVoices = (language: LanguageCode) =>
   call<VoiceCatalog>(`/api/voices?${new URLSearchParams({ lang: language })}`);
 
-export const resolveScenario = (body: ScenarioRequest) =>
-  call<ScenarioResolution>("/api/scenarios", { method: "POST", body: JSON.stringify(body) });
+export const resolveScenario = (body: ScenarioRequest, signal?: AbortSignal) =>
+  call<ScenarioResolution>("/api/scenarios", { method: "POST", body: JSON.stringify(body), signal });
 
 export const deepStatus = (name: string) => call<DeepStatus>(`/api/personas/deep?${new URLSearchParams({ name, lang: "pt-BR" })}`);
 
 export const startDeep = (name: string) => call<DeepStatus>("/api/personas/deep", { method: "POST", body: JSON.stringify({ name, lang: "pt-BR" }) });
 
-export const getJob = (id: string) => call<RenderJob>(`/api/jobs/${encodeURIComponent(id)}`);
+export const getJob = (id: string, signal?: AbortSignal) => call<RenderJob>(`/api/jobs/${encodeURIComponent(id)}`, { signal, cache: "no-store" });
 
-export async function waitJob(id: string, onProgress: (j: RenderJob) => void, signal?: AbortSignal): Promise<RenderJob> {
+export async function waitJob(job: string | RenderJob, onProgress: (j: RenderJob) => void, signal?: AbortSignal) {
+  const id = typeof job === "string" ? job : job?.id;
+  if (!id) throw new ApiError(502, "invalid_job", "");
+  const deadline = AbortSignal.timeout(30 * 60_000);
+  const pollSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
+  let current = typeof job === "string" ? null : job;
   for (;;) {
     if (signal?.aborted) throw new ApiError(0, "cancelled", "cancelled");
-    const j = await getJob(id);
-    onProgress(j);
-    if (j.status === "done") return j;
-    if (j.status === "failed") throw new ApiError(0, "render_failed", j.error ?? "");
-    await new Promise((r) => setTimeout(r, 500));
+    if (!current) {
+      try {
+        current = await getJob(id, pollSignal);
+      } catch (error) {
+        if (deadline.aborted) throw new ApiError(504, "timeout", "");
+        if (error instanceof ApiError && error.status === 404) throw new ApiError(404, "invalid_job", "");
+        throw error;
+      }
+    }
+    if (current?.id !== id) throw new ApiError(502, "invalid_job", "");
+    if (current.status === "failed") throw new ApiError(0, current.code || "render_failed", "");
+    if (current.status === "done") {
+      const result = current.result;
+      if (!id.startsWith("mock_") && !/^\/api\/files\/[\w./~-]+\.mp4$/i.test(result?.videoUrl ?? "")) {
+        throw new ApiError(502, "video_missing", "");
+      }
+      if (!Array.isArray(result?.script) || !Array.isArray(result.characters)) throw new ApiError(502, "invalid_job", "");
+      return { ...current, result };
+    }
+    if (current.status !== "queued" && current.status !== "running") throw new ApiError(502, "invalid_job", "");
+    onProgress(current);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    current = null;
   }
 }
 

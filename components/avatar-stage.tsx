@@ -51,16 +51,18 @@ export function AvatarStage({
   const onCapabilityRef = useRef(onCapability);
   const onSceneryRef = useRef(onScenery);
   const onPlateRef = useRef(onPlate);
-  onCapabilityRef.current = onCapability;
-  onSceneryRef.current = onScenery;
-  onPlateRef.current = onPlate;
+  useEffect(() => {
+    onCapabilityRef.current = onCapability;
+    onSceneryRef.current = onScenery;
+    onPlateRef.current = onPlate;
+  }, [onCapability, onScenery, onPlate]);
   useEffect(() => {
     let cancel = false;
     let fade = 0;
-    setFailed(false);
     void paint(view, emotion, lids, gaze, framing, scenery, sceneryId, viseme)
       .then((result) => {
         if (cancel) return;
+        setFailed(false);
         setFrame(result.frame);
         setPlateKind(result.plate.kind);
         onCapabilityRef.current?.(result.capability, result.reason);
@@ -109,7 +111,6 @@ export function AvatarStage({
       cancelAnimationFrame(fade);
     };
   }, [view, emotion, lids, gaze, framing, scenery, sceneryId, viseme]);
-  if (failed) return null;
   return (
     <canvas
       ref={canvasRef}
@@ -119,7 +120,7 @@ export function AvatarStage({
       data-template={framing === "close" ? "face" : "body"}
       data-plate={plateKind}
       className="mx-auto block w-full bg-black motion-reduce:transition-none"
-      style={{ aspectRatio: `${frame.w} / ${frame.h}` }}
+      style={{ aspectRatio: `${frame.w} / ${frame.h}`, visibility: failed ? "hidden" : "visible" }}
     />
   );
 }
@@ -195,7 +196,11 @@ async function paint(
     return finish(partsOf(view, lids, false, mouthOnFace ? mouth : undefined).filter((layer) => layer.name !== "body"), images, frame, { raster: shown, x: body.x, y: body.y, replace: eyes }, "recovered", scene, measured);
   }
 
-  return finish(partsOf(view, lids, separable, mouth), images, stageFrame(view, framing), null, "unavailable", scene, measured, sceneryDraw, "this view has no separate iris and socket");
+  const head = plateLayers.length === 1 && avatarLayer?.name === "head" ? avatarLayer : null;
+  const sockets = head && avatarRaster ? recoverPaintedEyes(avatarRaster)?.sockets.map((box) => ({
+    ...box, x: head.x + box.x, y: head.y + box.y,
+  })) : undefined;
+  return finish(partsOf(view, lids, separable, mouth), images, stageFrame(view, framing, sockets), null, "unavailable", scene, measured, sceneryDraw, "this view has no separate iris and socket");
 }
 
 function partsOf(view: CharacterView, lids: "open" | "half" | "closed", separable: boolean, mouth: Layer | undefined): Layer[] {

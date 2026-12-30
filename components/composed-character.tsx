@@ -72,8 +72,8 @@ export function ComposedCharacter({ character, rig }: { character: LibraryCharac
   const [gaze, setGaze] = useState<GazeDirection>("center");
   const [eyeCapability, setEyeCapability] = useState<EyeCapability | "pending">("pending");
   const [framing, setFraming] = useState<Framing>("close");
-  const [sceneryOn, setSceneryOn] = useState(false);
-  const [sceneryId, setSceneryId] = useState<string | null>(null);
+  const [sceneryOn, setSceneryOn] = useState(() => sceneryPreference(typeof window === "undefined" ? null : window.sessionStorage).read());
+  const [sceneryId] = useState(() => sceneryChoice(typeof window === "undefined" ? null : window.sessionStorage).read());
   const [sceneryState, setSceneryState] = useState<SceneryState | "pending">("pending");
   const [plate, setPlate] = useState<{ width: number; height: number; kind: PlateKind } | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -95,11 +95,6 @@ export function ComposedCharacter({ character, rig }: { character: LibraryCharac
     const capability = source && separableGaze(source.layers) ? "separable" : "unavailable";
     return { meta, source, groups: paritySheet(source, capability) };
   });
-
-  useEffect(() => {
-    setSceneryOn(sceneryPreference(window.sessionStorage).read());
-    setSceneryId(sceneryChoice(window.sessionStorage).read());
-  }, []);
 
   useEffect(() => {
     if (!sheetOpen) return;

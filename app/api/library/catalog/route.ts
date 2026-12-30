@@ -1,5 +1,6 @@
 import { json } from "@/lib/core";
 import { StoreConfigError } from "@/lib/accounts/config";
+import { ensurePrivatePacks } from "@/lib/accounts/ensure-packs";
 import { isUser, requireUser } from "@/lib/accounts/http";
 import { assetsFor, saveAsset } from "@/lib/accounts/store";
 import { isAssetKind, type AssetKind } from "@/lib/accounts/types";
@@ -34,7 +35,11 @@ export async function GET(req: Request) {
   const kind = new URL(req.url).searchParams.get("kind");
   if (kind && !isAssetKind(kind)) return json({ error: "Tipo inválido", code: "invalid_kind" }, 400);
   try {
-    return json({ assets: await assetsFor(actor, kind ? (kind as AssetKind) : undefined), viewer: actor });
+    if (!kind || kind === "character") await ensurePrivatePacks(actor);
+    const assets = await assetsFor(actor, kind ? (kind as AssetKind) : undefined);
+    // Group character cards ahead of their individual layers and demos.
+    if (!kind) assets.sort((a, b) => Number(b.kind === "character") - Number(a.kind === "character"));
+    return json({ assets, viewer: actor });
   } catch (error) {
     if (error instanceof StoreConfigError) return json({ error: error.message, code: error.code }, error.status);
     throw error;

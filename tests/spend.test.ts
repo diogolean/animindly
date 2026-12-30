@@ -28,6 +28,10 @@ import { noteNestedProviderRead } from "../lib/spend/nested-read";
 import { readProvider, readReportedMinor } from "../lib/spend/usage-report";
 import { opaqueUserId } from "../lib/accounts/opaque-user";
 import { resourcesInText } from "../lib/accounts/owned";
+import { planCreation, waitJob } from "../lib/api";
+import { episodeStage, generateEpisode } from "../lib/episode";
+import { fallbackVoiceCatalog } from "../lib/voices";
+import type { RenderRequest } from "../lib/contract";
 
 const root = process.cwd();
 const secretPrompt = "NAO-CHAMAR-PROVEDOR-xyz";
@@ -301,6 +305,167 @@ describe("route coverage", () => {
 });
 
 describe("paid routes with a fixture core", () => {
+  it("resolves canonical and legacy mock flags before contacting a configured core", async () => {
+    let calls = 0;
+    const core = await listen((_req, res) => {
+      calls++;
+      res.end(JSON.stringify({ ok: true, generator: "gemini", diagnostic: "private" }));
+    });
+    try {
+      for (const [url, canonical, legacy, mode] of [
+        ["", "", "", "off"],
+        ["", "1", "", "mock"],
+        [core.url, "1", "0", "mock"],
+        [core.url, " ", "1", "mock"],
+        [core.url, "0", "1", "core"],
+        [core.url, "true", "", "core"],
+      ]) {
+        const app = await startApp(process.env.ANIMINDLY_DATA_DIR!, randomBytes(24).toString("hex"), {
+          ANIMINDLY_CORE_URL: url,
+          ANIMINDLY_CORE_MOCK: canonical,
+          ANIMIND_CORE_MOCK: legacy,
+        });
+        try {
+          const health = await (await fetch(`${app.base}/api/health`)).json();
+          assert.equal(health.mode, mode);
+          assert.equal(health.core?.diagnostic, undefined);
+          assert.equal(calls > 0, mode === "core");
+          calls = 0;
+        } finally {
+          await app.stop();
+        }
+      }
+    } finally {
+      await core.close();
+    }
+  });
+
+  it("runs prompt to owner-scoped MP4 through Next and a loopback core, surfacing spend blocks", async (t) => {
+    const secret = randomBytes(24).toString("hex");
+    const key = randomBytes(24).toString("hex");
+    const password = randomBytes(18).toString("hex");
+    const admin = await upsertPilotSuperAdmin("episode@example.com", password);
+    const created: string[] = [];
+    const renders: RenderRequest[] = [];
+    const video = process.env.ANIMINDLY_TEST_MP4 ? await readFile(process.env.ANIMINDLY_TEST_MP4) : null;
+    let poll = 0;
+    let blocked = false;
+    let jobFailure = false;
+    const core = await listen(async (req, res) => {
+      const send = (data: unknown, status = 200) => {
+        res.writeHead(status, { "content-type": "application/json" });
+        res.end(JSON.stringify(data));
+      };
+      if (req.headers.authorization !== `Bearer ${key}`) return send({}, 401);
+      if (req.url === "/v1/health") return send({ ok: true });
+      if (req.url === "/v1/tones") return send({ tones: [] });
+      if (req.url?.startsWith("/v1/personas/sheet")) return send({ name: "Luna", found: false, quotes: [] });
+      if (req.headers["x-animind-user"] !== admin.id) return send({}, 403);
+      let text = "";
+      for await (const chunk of req) text += chunk;
+      const body = JSON.parse(text || "{}");
+      if (req.method === "POST" && !req.headers["idempotency-key"]) return send({}, 400);
+      if (req.url === "/v1/plan") return send({ mode: "monologue", characters: [{ name: "Debate" }], duration: 30 });
+      if (req.url === "/v1/characters") {
+        if (blocked) return send({ detail: "spend:request_budget", debug: key }, 402);
+        if ("requestedResolution" in body || "resolution" in body) return send({ consume: false }, 409);
+        if (body.type !== "rig" || body.source.kind !== "prompt") return send({}, 400);
+        created.push(body.name);
+        return send({ id: `char_${created.length}`, name: body.name, generator: "gemini", generatorNote: key });
+      }
+      if (req.url === "/v1/scenarios") return send({ scenario: "studio", source: "core" });
+      if (req.url === "/v1/render") {
+        renders.push(body);
+        poll = 0;
+        return send({ id: `episode_${renders.length}`, status: "queued", progress: 0 }, 202);
+      }
+      const id = `episode_${renders.length}`;
+      if (req.url === `/v1/jobs/${id}`) {
+        if (jobFailure) return send({ id, status: "failed", error: "budget", detail: key });
+        if (poll++ === 0) return send({ id, status: "running", progress: 0.25 });
+        return send({ id, status: "done", progress: 1, result: {
+          ...renders.at(-1), script: [{ speaker: 0, text: "Hello" }],
+          videoUrl: `/v1/files/jobs/${id}/preview.mp4`,
+          audioUrl: `https://core.invalid/v1/files/jobs/${id}/voice.wav`,
+        } });
+      }
+      if (req.url === `/v1/files/jobs/${id}/preview.mp4` && req.headers.range === "bytes=0-3") {
+        res.writeHead(206, { "content-type": "video/mp4", "content-range": "bytes 0-3/8" });
+        return res.end("clip");
+      }
+      if (video && req.url === `/v1/files/jobs/${id}/preview.mp4`) {
+        res.writeHead(200, { "content-type": "video/mp4", "content-length": video.byteLength });
+        return res.end(video);
+      }
+      send({}, 404);
+    });
+    t.after(() => core.close());
+    const app = await startApp(process.env.ANIMINDLY_DATA_DIR!, secret, {
+      ...spendCaps(),
+      ANIMINDLY_CORE_URL: `${core.url}/`,
+      ANIMINDLY_CORE_KEY: key,
+      ANIMINDLY_GENERATION: "1",
+      ANIMINDLY_GENERATION_CONCURRENCY: "1",
+      ANIMINDLY_SPEND_BUDGET_CENTS: "100",
+      ANIMINDLY_SPEND_USER_CENTS: "100",
+      ANIMINDLY_SPEND_RATE_PER_MIN: "100",
+      ANIMINDLY_SPEND_MAX_VIDEO_SEC: "90",
+      ANIMINDLY_SPEND_TIMEOUT_MS: "5000",
+      ANIMINDLY_SPEND_MAX_RETRIES: "0",
+      ANIMINDLY_PRICE_TABLE_JSON: priceTable(["plan", "character", "scenario", "render"]),
+    });
+    t.after(() => app.stop());
+    const cookie = await login(app.base, admin.email, password);
+    const http = globalThis.fetch;
+    t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit = {}) => {
+      assert.ok(url.startsWith("/api/"));
+      const headers = new Headers(init.headers);
+      assert.equal(headers.has("authorization"), false);
+      headers.set("cookie", cookie);
+      const response = await http(app.base + url, { ...init, headers });
+      assert.equal((await response.clone().text()).includes(key), false);
+      return response;
+    });
+    const stages: string[] = [];
+    const run = async (prompt: string) => {
+      const plan = await planCreation({ prompt });
+      return generateEpisode({
+        plan, automatic: true, format: "16:9", catalog: fallbackVoiceCatalog(plan.language),
+        onCharacter() {}, onScene() {}, onJob(job) { stages.push(episodeStage(job)); },
+      });
+    };
+    const done = await run("Debate: Luna and Max discuss space");
+    assert.deepEqual(created, ["Luna", "Max"]);
+    assert.equal(renders.length, 1);
+    assert.equal(renders[0].template, "debate");
+    assert.deepEqual(renders[0].characters.map(({ id }) => id), ["char_1", "char_2"]);
+    assert.equal(new Set(renders[0].voices?.map((v) => v?.voice)).size, 2);
+    assert.deepEqual(stages, ["statusQueued", "statusVoices"]);
+    assert.equal(done.result.videoUrl, "/api/files/jobs/episode_1/preview.mp4");
+    assert.equal(done.result.audioUrl, "/api/files/jobs/episode_1/voice.wav");
+    const media = await fetch(done.result.videoUrl, { headers: { range: "bytes=0-3" } });
+    assert.equal(media.status, 206);
+    assert.equal(media.headers.get("content-range"), "bytes 0-3/8");
+    assert.equal(await media.text(), "clip");
+    const solo = await run("Monologue by Luna about stars");
+    assert.deepEqual(created, ["Luna", "Max", "Luna"]);
+    assert.equal(renders[1].template, "solo");
+    assert.equal(solo.result.characters.length, 1);
+    jobFailure = true;
+    await assert.rejects(waitJob(solo.id, () => {}), { code: "budget" });
+    jobFailure = false;
+    await assert.rejects(waitJob({ ...solo, result: { ...solo.result, videoUrl: null } }, () => {}), { code: "video_missing" });
+    await assert.rejects(waitJob({ ...solo, result: { ...solo.result, videoUrl: "https://other.invalid/video.mp4" } }, () => {}), { code: "video_missing" });
+    if (video) {
+      const { verifyMobile } = await import("./episode-mobile");
+      await verifyMobile(app.base, admin.email, password, video, () => { blocked = true; });
+    }
+    blocked = true;
+    const before = renders.length;
+    await assert.rejects(run("Monologue by Luna about stars"), { code: "request_budget" });
+    assert.equal(renders.length, before);
+  });
+
   it("denies with zero provider calls, then times out and replays without a new call", { timeout: 240_000 }, async () => {
     const dir = process.env.ANIMINDLY_DATA_DIR ?? "";
     const secret = randomBytes(24).toString("base64url");
@@ -527,23 +692,21 @@ function spendCaps(): Record<string, string> {
   };
 }
 
-function priceTable(): string {
+function priceTable(operations = ["render"]): string {
   return JSON.stringify({
     version: "test-2026-11-07",
     source: "fixture, not an official rate",
     sourceDate: "2026-11-07",
-    entries: [
-      {
-        operation: "render",
-        provider: "core",
-        model: "unspecified",
-        currency: "USD",
-        minor: 1,
-        unit: "call",
-        source: "fixture",
-        sourceDate: "2026-11-07",
-      },
-    ],
+    entries: operations.map((operation) => ({
+      operation,
+      provider: "core",
+      model: "unspecified",
+      currency: "USD",
+      minor: 1,
+      unit: "call",
+      source: "fixture",
+      sourceDate: "2026-11-07",
+    })),
   });
 }
 
@@ -624,6 +787,10 @@ async function startApp(dir: string, secret: string, extra: Record<string, strin
       POSTGRES_URL: "",
       VERCEL: "",
       ANIMINDLY_CORE_MOCK: "",
+      ANIMIND_CORE_MOCK: "",
+      ANIMINDLY_CORE_KEY: "",
+      ANIMIND_CORE_KEY: "",
+      CORE_API_KEY: "",
       ANIMIND_CORE_URL: "",
       CORE_URL: "",
       ANIMINDLY_SPEND_LEDGER: "",

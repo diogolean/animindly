@@ -10,7 +10,7 @@ import { fill } from "@/lib/i18n";
 function StickFigure({ preview }: { preview: CharacterPreview }) {
   const { t } = useI18n();
   return (
-    <svg viewBox="0 0 160 220" className="h-52 w-40 overflow-visible" aria-label={fill(t("previewOf"), { name: preview.name })}>
+    <svg viewBox="0 0 160 220" className="h-52 w-40 max-w-full overflow-visible" aria-label={fill(t("previewOf"), { name: preview.name })}>
       <defs>
         <filter id={`glow-${preview.id}`} x="-50%" y="-50%" width="200%" height="200%">
           <feGaussianBlur stdDeviation="7" />
@@ -39,10 +39,10 @@ function Cutout({ preview }: { preview: CharacterPreview }) {
     return <img data-testid="stream-cutout" src={preview.imageUrl} alt={preview.name} className="h-52 w-40 object-contain" />;
   }
   const { w, h } = view.canvas;
-  const mouth = view.visemes.X;
+  const mouth = view.visemes?.X;
   const parts = [...view.layers, ...(mouth ? [mouth] : [])].sort((a, b) => a.z - b.z);
   return (
-    <div data-testid="stream-cutout" className="relative h-52" style={{ aspectRatio: `${w} / ${h}` }} aria-label={fill(t("cutoutOf"), { name: preview.name })}>
+    <div data-testid="stream-cutout" className="relative max-w-full" style={{ width: `${208 * w / h}px`, aspectRatio: `${w} / ${h}` }} aria-label={fill(t("cutoutOf"), { name: preview.name })}>
       {parts.map((layer) => (
         <img
           key={`${layer.name}-${layer.url}`}
@@ -88,10 +88,12 @@ export function ProgressivePreview({
   previews,
   scenario,
   status,
+  progress,
 }: {
   previews: CharacterPreview[];
   scenario: string | null;
   status: string;
+  progress: number | null;
 }) {
   const { t } = useI18n();
   return (
@@ -123,22 +125,22 @@ export function ProgressivePreview({
               initial={{ opacity: 0, y: 26, scale: 0.94 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               transition={{ type: "spring", stiffness: 170, damping: 18 }}
-              className="flex max-w-44 flex-col items-center"
+              className="flex min-w-0 max-w-44 flex-1 flex-col items-center text-center"
             >
               <CorePreview preview={preview} />
-              <span className="mt-1 rounded-full border border-white/10 bg-black/30 px-3 py-1 text-xs font-medium backdrop-blur">
+              <span className="mt-1 max-w-full rounded-full border border-white/10 bg-black/30 px-3 py-1 text-xs font-medium backdrop-blur">
                 {preview.name}
               </span>
               <span data-testid={`stream-badge-${preview.index}`} className="mt-1 text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
                 {sourceLabel(preview, t)}
               </span>
-              {preview.note ? <span className="mt-1 line-clamp-2 max-w-40 text-center text-[10px] text-amber-500/90">{preview.note}</span> : null}
             </motion.div>
           ))}
         </div>
       </div>
-      <div className="relative flex items-center justify-between gap-3 border-t border-white/8 px-5 py-3 text-xs text-muted-foreground">
-        <span data-testid="job-status" className="flex min-w-0 items-center gap-2"><Loader2 className="size-3.5 shrink-0 animate-spin" /><span className="truncate">{status || t("statusPreparing")}</span></span>
+      {progress !== null ? <progress aria-label={status} value={progress} max={1} className="block h-1 w-full accent-[var(--accent-brand)]" /> : null}
+      <div className="relative flex flex-wrap items-center justify-between gap-3 border-t border-white/8 px-5 py-3 text-xs text-muted-foreground">
+        <span role="status" data-testid="job-status" className="flex min-w-0 items-center gap-2"><Loader2 className="size-3.5 shrink-0 animate-spin" />{status || t("statusPreparing")}</span>
         {scenario ? <motion.span initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="shrink-0 text-foreground/70">{scenario}</motion.span> : null}
       </div>
     </motion.section>

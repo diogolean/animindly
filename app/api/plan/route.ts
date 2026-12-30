@@ -1,60 +1,35 @@
-import type { CreationPlan, CreationPlanRequest } from "@/lib/contract";
+import { ART_STYLES, type CreationPlan, type CreationPlanRequest } from "@/lib/contract";
 import { guardedGeneration } from "@/lib/accounts/generation";
-import { coreFetch, coreMode, json } from "@/lib/core";
-import { inferCreationPlan, inferLanguage } from "@/lib/planner";
+import { coreMode, json, proxyJson } from "@/lib/core";
+import { inferCreationPlan } from "@/lib/planner";
 
 export async function POST(req: Request) {
-  const paid = await guardedGeneration(req, "plan", () => perform(req));
-  if (paid.status === 401 || paid.status === 403 || paid.status === 429 || paid.status === 503) return localPlan(req);
-  return paid;
-}
-
-async function localPlan(req: Request) {
   let body: CreationPlanRequest;
   try {
-    body = (await req.json()) as CreationPlanRequest;
+    body = (await req.clone().json()) as CreationPlanRequest;
   } catch {
     return json({ error: "JSON inválido" }, 400);
   }
-  const prompt = body?.prompt?.trim();
+  const prompt = typeof body?.prompt === "string" ? body.prompt.trim() : "";
   if (!prompt) return json({ error: "Descreva sua criação" }, 400);
   if (prompt.length > 1200) return json({ error: "Descrição longa demais" }, 400);
-  return json(inferCreationPlan(prompt, body.language ?? body.lang));
-}
+  const local = inferCreationPlan(prompt, body.language ?? body.lang);
+  if (coreMode() !== "core") return json(local);
 
-const validPlan = (value: unknown): value is CreationPlan => {
-  const plan = value as Partial<CreationPlan>;
-  return !!plan && typeof plan === "object" && typeof plan.topic === "string" && Array.isArray(plan.characters) && plan.characters.length > 0;
-};
-
-async function perform(req: Request) {
-  let body: CreationPlanRequest;
-  try {
-    body = (await req.json()) as CreationPlanRequest;
-  } catch {
-    return json({ error: "JSON inválido" }, 400);
-  }
-  const prompt = body?.prompt?.trim();
-  if (!prompt) return json({ error: "Descreva sua criação" }, 400);
-  if (prompt.length > 1200) return json({ error: "Descrição longa demais" }, 400);
-
-  if (coreMode() === "core") {
-    try {
-      const language = body.language ?? body.lang;
-      const response = await coreFetch("/plan", { method: "POST", body: JSON.stringify({ prompt, language, lang: language }) });
-      if (response.ok) {
-        const candidate = await response.json();
-        if (validPlan(candidate)) {
-          return Response.json(
-            { ...candidate, prompt, language: candidate.language ?? language ?? inferLanguage(prompt), source: "core" },
-            { headers: { "x-animind-provider": "core" } },
-          );
-        }
-      }
-      if (![404, 405, 501].includes(response.status)) return json({ error: `Erro do núcleo ${response.status}` }, response.status);
-    } catch {
-      // Planning must remain available while the optional core planner is offline.
-    }
-  }
-  return Response.json(inferCreationPlan(prompt, body.language ?? body.lang), { headers: { "x-animind-spend": "waive" } });
+  const response = await guardedGeneration(req, "plan", async () => {
+    const language = local.language;
+    const planned = await proxyJson("/plan", { method: "POST", body: JSON.stringify({ prompt, language, lang: language }) });
+    if (!planned.ok) return planned;
+    const candidate = await planned.json() as Partial<CreationPlan>;
+    // The core's deterministic planner splits capitalized words (including
+    // "Debate" and multi-word names) and can return non-product tone IDs.
+    // Keep the prompt's cast, its scene names and the controls in sync.
+    const plan = { ...local };
+    if (candidate?.duration && [30, 60, 90].includes(candidate.duration)) plan.duration = candidate.duration;
+    if (candidate?.artStyle && ART_STYLES.some(({ id }) => id === candidate.artStyle)) plan.artStyle = candidate.artStyle;
+    if (candidate?.tone && ["humor", "terror", "educacional", "sabio", "serio"].includes(candidate.tone)) plan.tone = candidate.tone;
+    return json({ ...plan, source: "core" });
+  });
+  // Planning is optional; character and render requests still fail closed.
+  return response.ok ? response : json(local);
 }
