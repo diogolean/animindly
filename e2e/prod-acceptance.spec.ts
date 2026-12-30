@@ -54,7 +54,7 @@ test("Einstein cards show a face, not Pending", async ({ page }, info) => {
   await expect(page.getByTestId("my-characters")).toBeVisible();
   await expect(page.getByTestId("character-card").first()).toBeVisible({ timeout: 30_000 });
 
-  const realistic = page.getByTestId("character-card").filter({ hasText: /Einstein\s+(realista|realistic)/i });
+  const realistic = page.getByTestId("character-card").filter({ hasText: /Albert\s+Einstein|Einstein\s+(realista|realistic)/i });
   const charge = page.getByTestId("character-card").filter({ hasText: /Einstein\s+charge/i });
   await expect(realistic, "realistic Einstein card").toHaveCount(1);
   await expect(charge, "charge Einstein card").toHaveCount(1);
@@ -69,6 +69,7 @@ test("creates a character from a prompt", async ({ page }, info) => {
   await login(page);
   await open(page, "/");
   await page.getByTestId("creation-prompt").fill(CHARACTER_PROMPT);
+  await page.getByTestId("avatar-only-toggle").click();
   const avatar = page.getByTestId("generate-avatar");
   await expect(avatar).toBeVisible();
   await expect(avatar).toHaveAttribute("data-state", /preview|confirm|sign-in/, { timeout: 15_000 });

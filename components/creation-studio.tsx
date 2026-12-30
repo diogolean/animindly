@@ -668,7 +668,7 @@ function Studio({ libraryId, libraryIntent }: { libraryId: string | null; librar
           ) : null}
         </AnimatePresence>
 
-        <button type="button" aria-expanded={avatarOpen} disabled={rendering} onClick={() => setAvatarOpen(!avatarOpen)}
+        <button type="button" aria-expanded={avatarOpen} disabled={rendering} onClick={() => setAvatarOpen(!avatarOpen)} data-testid="avatar-only-toggle"
           className="mt-5 min-h-11 text-sm text-muted-foreground underline underline-offset-4 hover:text-white">
           {t("avatarOnly")}
         </button>
