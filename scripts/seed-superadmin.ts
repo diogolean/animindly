@@ -9,6 +9,7 @@ import { characterPackagePath, importOwnedCharacter } from "./import-character";
 const PRIVATE_PACKS = [
   { dir: "private/characters/einstein-realista", name: "Einstein realista" },
   { dir: "private/characters/einstein-charge", name: "Einstein charge" },
+  { dir: "private/characters/isaac-newton", name: "Isaac Newton" },
 ];
 
 /**

@@ -8,6 +8,7 @@ import type { PublicUser } from "./types";
 
 const CHARGE_DIR = path.join(process.cwd(), "private/characters/einstein-charge");
 const REALISTA_DIR = path.join(process.cwd(), "private/characters/einstein-realista");
+const NEWTON_DIR = path.join(process.cwd(), "private/characters/isaac-newton");
 
 const pending = new Map<string, Promise<void>>();
 
@@ -36,5 +37,8 @@ async function run(actor: PublicUser): Promise<void> {
   }
   if (!names.some((name) => name.includes("einstein") && /charge|caricatura/.test(name)) && existsSync(CHARGE_DIR)) {
     await importOwnedCharacter({ email: actor.email, dir: CHARGE_DIR, name: "Einstein charge", status: "draft" });
+  }
+  if (!names.some((name) => name.includes("newton")) && existsSync(NEWTON_DIR)) {
+    await importOwnedCharacter({ email: actor.email, dir: NEWTON_DIR, name: "Isaac Newton", status: "ready" });
   }
 }

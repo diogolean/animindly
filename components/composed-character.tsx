@@ -162,7 +162,7 @@ export function ComposedCharacter({ character, rig }: { character: LibraryCharac
           </figure>
         ) : selected && !flatUrl ? (
           <figure data-testid={selected.testId} data-template="face" data-state="pending" data-ground="black" className="mx-auto w-full max-w-md bg-black">
-            <PendingFace label={t("pendingPart")} />
+            <PendingFace label={t("missingView")} />
           </figure>
         ) : selected && flatUrl ? (
           <figure data-testid={selected.testId} data-template="face" data-ground="black" data-fit="contain" className="mx-auto flex max-h-[70dvh] w-full max-w-md items-center justify-center bg-black">
@@ -197,7 +197,7 @@ export function ComposedCharacter({ character, rig }: { character: LibraryCharac
                 className={`${controlClass(active?.id === slot.id)} opacity-60`}
                 onClick={() => chooseSlot(slot.id)}
               >
-                {t(meta.label)} · {t("pendingPart")}
+                {t(meta.label)} · {t("missingView")}
               </button>
             );
           }
@@ -267,6 +267,7 @@ export function ComposedCharacter({ character, rig }: { character: LibraryCharac
         onHover={(id) => setMap((current) => hoverTag(current, id, caps))}
         onLeave={() => setMap((current) => leaveMap(current))}
         onPin={(id) => setMap((current) => pinTag(current, id, caps))}
+        eyeCapability={eyeCapability}
         t={t}
       />
       {hasRig && lids ? (
@@ -304,6 +305,13 @@ export function ComposedCharacter({ character, rig }: { character: LibraryCharac
               {viseme} · {t("missingView")}
             </button>
           ))}
+          {rigView?.expressions?.smug_smile ? (
+            <Choice pressed={emotion === "smug_smile"} testId="mouth-smile" onClick={() => setMap((current) => pinTag(current, "smug_smile", caps))} label={locale === "en" ? "Smile" : "Sorriso"} />
+          ) : (
+            <button type="button" aria-disabled="true" data-missing="absent" data-testid="mouth-smile" className={`${controlClass(false)} opacity-60`} onClick={(event) => event.preventDefault()}>
+              {locale === "en" ? "Smile" : "Sorriso"} · {t("missingView")}
+            </button>
+          )}
         </div>
       ) : null}
       <div className="mt-3">
@@ -336,7 +344,7 @@ export function ComposedCharacter({ character, rig }: { character: LibraryCharac
                 viewId={meta.testId}
                 group={group}
                 title={t(CATEGORY_LABEL[group.category])}
-                pendingLabel={t("pendingPart")}
+                pendingLabel={t("missingView")}
                 labelFor={(id) => stateLabel(group.category, id, locale, t)}
               />
             ))}
@@ -373,6 +381,7 @@ function EmotionMap({
   onHover,
   onLeave,
   onPin,
+  eyeCapability,
   t,
 }: {
   caps: EmotionCaps;
@@ -383,6 +392,7 @@ function EmotionMap({
   onHover: (id: string) => void;
   onLeave: () => void;
   onPin: (id: string) => void;
+  eyeCapability: EyeCapability | "pending";
   t: (key: MessageKey) => string;
 }) {
   const leaveTimer = useRef<number | null>(null);
@@ -459,7 +469,7 @@ function EmotionMap({
                   onPin(tag.id);
                 }}
               >
-                {label}{tag.supported ? "" : ` · ${t("pendingPart")}`}
+                {label}{tag.supported || (tag.group === "gaze" && eyeCapability === "pending") ? "" : ` · ${t("missingView")}`}
               </button>
             );
           })}

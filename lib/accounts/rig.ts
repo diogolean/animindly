@@ -130,7 +130,6 @@ export function puppetToRig(character: LibraryCharacter, puppet: unknown): Chara
     ]) ?? emptyView();
   const right =
     firstNamedView(views, ["three-quarter-right", "right", "3-4-right", "3/4-right", "34-right", "three-quarter-direita", "direita"]) ??
-    asView(views.profile) ??
     emptyView();
   const rigViews: Record<ViewName, CharacterView> = { front, left, right };
   const frontImage = character.views.front ?? null;
