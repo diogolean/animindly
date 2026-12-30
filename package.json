@@ -12,7 +12,8 @@
     "seed": "tsx scripts/seed-superadmin.ts",
     "import-character": "tsx scripts/import-character.ts",
     "test:e2e": "playwright test",
-    "test:e2e:mock": "playwright test --project=mock"
+    "test:e2e:mock": "playwright test --project=mock",
+    "test:prod": "playwright test --config=playwright.prod.config.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
