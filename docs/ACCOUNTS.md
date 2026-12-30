@@ -186,6 +186,6 @@ Rate, concurrency, and budget are the ledger. There is no process-memory limiter
 
 Private character files stay out of git. An approved pack reaches an account by `npm run import-character -- --dir <folder> --email <owner>` or by `POST /api/library/import` with that owner's session. The folder holds `puppet.json`, the views, and `layers/<view>/`. The bytes go to `./.data` or to Blob. Seed keeps a pack that is already on the account and does not change its stored status.
 
-Isaac Newton is not an approved pack. Seed and login do not import it. A manual import stays `draft` until a person sets the status.
+The approved brown-hair pack is `private/characters/isaac-newton`. Seed and login import that folder when it is present. Import does not change status from the character name.
 
 The character page draws one presentation grid for every character. `lib/character-matrix.ts` is that adapter. The canonical contract is `animind.matrix.v1` in the core, with conformance owned there. The contract and its fixture are not published in this repo yet, so the page does not claim parity. Human sign-off is the stored library status. Eye QA does not set that status.

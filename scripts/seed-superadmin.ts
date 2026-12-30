@@ -9,6 +9,7 @@ import { characterPackagePath, importOwnedCharacter } from "./import-character";
 const PRIVATE_PACKS = [
   { dir: "private/characters/einstein-realista", name: "Einstein realista" },
   { dir: "private/characters/einstein-charge", name: "Einstein charge" },
+  { dir: "private/characters/isaac-newton", name: "Isaac Newton" },
 ];
 
 /**
@@ -21,7 +22,7 @@ const PRIVATE_PACKS = [
  * Locally, `.env.local` is loaded when those variables are not already set.
  * When a character zip is present, the same run imports it for that account.
  * A later seed keeps an existing private pack and its stored status.
- * Isaac Newton is not seeded. That pack is not approved.
+ * isaac-newton is the approved brown-hair pack. A missing folder is skipped.
  *   ANIMINDLY_CHARACTER_ZIP (or ANIMIND_CHARACTER_ZIP), or uploads/albert_einstein.zip, or .data/inbox/albert_einstein.zip
  */
 async function main() {

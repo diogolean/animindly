@@ -130,7 +130,7 @@ Os PNG e o `puppet.json` de um pacote privado não entram no git. A pasta fica f
 npm run import-character -- --dir /caminho/do/pacote --email "$SEED_SUPERADMIN_EMAIL" --name "Nome aprovado"
 ```
 
-A pasta precisa de `puppet.json`, as vistas e `layers/<vista>/`. `POST /api/library/import` aceita o mesmo pacote com sessão. Os bytes vão para `./.data` ou para o Blob. Isaac Newton não é aprovado: o seed e o login não o importam, e um import manual fica `draft` até haver aprovação humana.
+A pasta precisa de `puppet.json`, as vistas e `layers/<vista>/`. `POST /api/library/import` aceita o mesmo pacote com sessão. Os bytes vão para `./.data` ou para o Blob. O Newton aprovado é o pacote de cabelo castanho em `private/characters/isaac-newton`. O seed e o login importam essa pasta quando ela existe. O nome do personagem não muda o status.
 
 O histórico do git público ainda contém a cópia antiga que chegou a estar em `public/characters/einstein_approved/`. Tirar a pasta de `public/` impede o site de servi-la daqui para a frente; não apaga o que já foi clonado.
 

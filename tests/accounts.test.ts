@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -315,10 +316,10 @@ describe("accounts and character library", { concurrency: false }, () => {
     assert.ok(zipCharacter.emotionSheetUrl?.endsWith("/emotion-sheet.png"));
     const names = stored.characters.map((character) => character.name).sort();
     const expected = ["Albert Einstein", "Einstein charge", "Einstein realista"];
+    if (existsSync(path.join(root, "private/characters/isaac-newton"))) expected.push("Isaac Newton");
     expected.sort();
     assert.equal(stored.characters.length, expected.length);
     assert.deepEqual(names, expected);
-    assert.equal(names.includes("Isaac Newton"), false);
     const ownerIds = new Set(stored.characters.map((character) => character.ownerId));
     assert.equal(ownerIds.size, 1);
     const kinds = stored.assets.filter((item) => item.characterId === id).map((item) => item.kind);
@@ -426,7 +427,7 @@ describe("accounts and character library", { concurrency: false }, () => {
     assert.equal((await characterFor(superAdmin, imported.id))?.id, imported.id);
   });
 
-  it("does not mark the unapproved Newton pack ready on import", async () => {
+  it("does not force a draft just because the name contains Newton", async () => {
     const email = `pilot-${randomBytes(4).toString("hex")}@example.com`;
     const password = randomBytes(18).toString("base64url");
     const superAdmin = await upsertPilotSuperAdmin(email, password);
@@ -436,7 +437,7 @@ describe("accounts and character library", { concurrency: false }, () => {
       status: "ready",
       files: einsteinFiles(),
     });
-    assert.equal(imported.status, "draft");
+    assert.equal(imported.status, "ready");
   });
 
   it("imports a character folder from the script into Diogo's account", async () => {
