@@ -347,6 +347,7 @@ describe("paid routes with a fixture core", () => {
     const admin = await upsertPilotSuperAdmin("episode@example.com", password);
     const created: string[] = [];
     const renders: RenderRequest[] = [];
+    const video = process.env.ANIMINDLY_TEST_MP4 ? await readFile(process.env.ANIMINDLY_TEST_MP4) : null;
     let poll = 0;
     let blocked = false;
     const core = await listen(async (req, res) => {
@@ -357,6 +358,7 @@ describe("paid routes with a fixture core", () => {
       if (req.headers.authorization !== `Bearer ${key}`) return send({}, 401);
       if (req.url === "/v1/health") return send({ ok: true });
       if (req.url === "/v1/tones") return send({ tones: [] });
+      if (req.url?.startsWith("/v1/personas/sheet")) return send({ name: "Luna", found: false, quotes: [] });
       if (req.headers["x-animind-user"] !== admin.id) return send({}, 403);
       let text = "";
       for await (const chunk of req) text += chunk;
@@ -371,15 +373,16 @@ describe("paid routes with a fixture core", () => {
         return send({ id: `char_${created.length}`, name: body.name, generator: "gemini", generatorNote: key });
       }
       if (req.url === "/v1/scenarios") return send({ scenario: "studio", source: "core" });
-      const id = "episode_1";
       if (req.url === "/v1/render") {
         renders.push(body);
-        return send({ id, status: "queued", progress: 0 }, 202);
+        poll = 0;
+        return send({ id: `episode_${renders.length}`, status: "queued", progress: 0 }, 202);
       }
+      const id = `episode_${renders.length}`;
       if (req.url === `/v1/jobs/${id}`) {
         if (poll++ === 0) return send({ id, status: "running", progress: 0.25 });
         return send({ id, status: "done", progress: 1, result: {
-          ...renders[0], script: [{ speaker: 0, text: "Hello" }],
+          ...renders.at(-1), script: [{ speaker: 0, text: "Hello" }],
           videoUrl: `/v1/files/jobs/${id}/preview.mp4`,
           audioUrl: `https://core.invalid/v1/files/jobs/${id}/voice.wav`,
         } });
@@ -387,6 +390,10 @@ describe("paid routes with a fixture core", () => {
       if (req.url === `/v1/files/jobs/${id}/preview.mp4` && req.headers.range === "bytes=0-3") {
         res.writeHead(206, { "content-type": "video/mp4", "content-range": "bytes 0-3/8" });
         return res.end("clip");
+      }
+      if (video && req.url === `/v1/files/jobs/${id}/preview.mp4`) {
+        res.writeHead(200, { "content-type": "video/mp4", "content-length": video.byteLength });
+        return res.end(video);
       }
       send({}, 404);
     });
@@ -438,9 +445,18 @@ describe("paid routes with a fixture core", () => {
     assert.equal(media.status, 206);
     assert.equal(media.headers.get("content-range"), "bytes 0-3/8");
     assert.equal(await media.text(), "clip");
+    const solo = await run("Monologue by Luna about stars");
+    assert.deepEqual(created, ["Luna", "Max", "Luna"]);
+    assert.equal(renders[1].template, "solo");
+    assert.equal(solo.result.characters.length, 1);
+    if (video) {
+      const { verifyMobile } = await import("./episode-mobile");
+      await verifyMobile(app.base, admin.email, password, video, () => { blocked = true; });
+    }
     blocked = true;
+    const before = renders.length;
     await assert.rejects(run("Monologue by Luna about stars"), { code: "request_budget" });
-    assert.equal(renders.length, 1);
+    assert.equal(renders.length, before);
   });
 
   it("denies with zero provider calls, then times out and replays without a new call", { timeout: 240_000 }, async () => {
@@ -675,14 +691,14 @@ function priceTable(operations = ["render"]): string {
     source: "fixture, not an official rate",
     sourceDate: "2026-11-07",
     entries: operations.map((operation) => ({
-        operation,
-        provider: "core",
-        model: "unspecified",
-        currency: "USD",
-        minor: 1,
-        unit: "call",
-        source: "fixture",
-        sourceDate: "2026-11-07",
+      operation,
+      provider: "core",
+      model: "unspecified",
+      currency: "USD",
+      minor: 1,
+      unit: "call",
+      source: "fixture",
+      sourceDate: "2026-11-07",
     })),
   });
 }
