@@ -1,4 +1,5 @@
 import { json } from "@/lib/core";
+import { validAssetSignature } from "@/lib/asset-signature";
 import { StoreConfigError } from "@/lib/accounts/config";
 import { isUser, requireUser } from "@/lib/accounts/http";
 import { contentTypeFor, isSafeObjectKey, readObject } from "@/lib/accounts/object-store";
@@ -7,19 +8,19 @@ import { assetFor, characterFor } from "@/lib/accounts/store";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET(_req: Request, { params }: { params: Promise<{ key: string[] }> }) {
-  const actor = await requireUser();
-  if (!isUser(actor)) return actor;
+export async function GET(req: Request, { params }: { params: Promise<{ key: string[] }> }) {
   const { key: parts } = await params;
+  // Next already decoded each catch-all segment. Check and read the exact same key.
+  const key = parts.join("/");
+  const signed = validAssetSignature(key, new URL(req.url).searchParams);
+  const actor = signed ? null : await requireUser();
+  if (actor && !isUser(actor)) return actor;
   if (parts.some((part) => part === ".." || part.includes("\\") || part.includes("/"))) return json({ error: "Caminho inválido" }, 400);
-  const key = parts.map(decodeURIComponent).join("/");
   if (!isSafeObjectKey(key)) return json({ error: "Arquivo não encontrado" }, 404);
-  if (parts[0] === "assets") {
-    const asset = await assetFor(actor, parts[1] ?? "");
-    if (!asset) return json({ error: "Arquivo não encontrado" }, 404);
-  } else {
-    const character = await characterFor(actor, parts[1] ?? "");
-    if (!character) return json({ error: "Arquivo não encontrado" }, 404);
+  if (actor) {
+    const id = parts[1] ?? "";
+    const allowed = parts[0] === "assets" ? await assetFor(actor, id) : await characterFor(actor, id);
+    if (!allowed) return json({ error: "Arquivo não encontrado" }, 404);
   }
   let bytes: Buffer | null;
   try {
@@ -33,7 +34,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ key: st
     headers: {
       "content-type": contentTypeFor(key),
       "content-length": String(bytes.length),
-      "cache-control": "private, max-age=3600",
+      "cache-control": signed ? "private, no-store" : "private, max-age=3600",
       "x-content-type-options": "nosniff",
     },
   });
