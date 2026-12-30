@@ -450,7 +450,7 @@ describe("avatar routes", () => {
     assert.match(poll, /generate: true/);
     assert.match(poll, /reuse: false/);
     assert.match(poll, /dryRun: true/);
-    assert.match(post, /coreAvatarIdentity\(coreBody\)/);
+    assert.match(post, /coreAvatarIdentity\(coreBody, attempt\)/);
     const sent = post.slice(post.indexOf("const coreBody"), proxyAt);
     assert.equal(sent.includes("requestedResolution"), false);
     assert.ok(post.indexOf("await store.claim(build)") > gateAt && post.indexOf("await store.claim(build)") < proxyAt);
@@ -574,6 +574,14 @@ describe("puppet v3 avatar", () => {
     assert.match(identity["x-request-id"], /^[A-Za-z0-9_-]{8,80}$/);
     assert.deepEqual(identity, coreAvatarIdentity('{"generate":true,"name":"Ada"}'));
     assert.notEqual(identity["idempotency-key"], coreAvatarIdentity('{"generate":true,"name":"Bento"}')["idempotency-key"]);
+    const first = coreAvatarIdentity('{"generate":true,"name":"Ada"}', 1);
+    const second = coreAvatarIdentity('{"generate":true,"name":"Ada"}', 2);
+    assert.deepEqual(first, coreAvatarIdentity('{"generate":true,"name":"Ada"}', 1));
+    for (const header of ["idempotency-key", "x-request-id"] as const) {
+      assert.equal(new Set([identity[header], first[header], second[header]]).size, 3);
+      assert.notEqual(first[header], coreAvatarIdentity('{"generate":true,"name":"Bento"}', 1)[header]);
+    }
+    assert.match(second["x-request-id"], /^[a-z0-9_]{8,48}$/);
     const blocked = presentCorePayload(403, { error: "spend:approval" }, "usr_admin");
     assert.equal(blocked.status, 403);
     assert.equal("code" in blocked.body && blocked.body.code, "approval");

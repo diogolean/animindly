@@ -51,15 +51,17 @@ export function avatarMissBody(): { error: "Pedido não encontrado" } {
 }
 
 /**
- * Identity the core requires on a paid `POST /v1/avatars`.
- * Both values are 8–80 URL-safe characters and stay the same for the same body.
+ * Omit the attempt only for the stable browser handle (the legacy identity).
+ * Every paid build, including the first, gets a distinct, repeatable suffix.
  */
-export function coreAvatarIdentity(body: string): { "idempotency-key": string; "x-request-id": string } {
+export function coreAvatarIdentity(body: string, attempt?: number): { "idempotency-key": string; "x-request-id": string } {
+  if (attempt !== undefined && (!Number.isSafeInteger(attempt) || attempt < 1)) throw new Error("core attempt");
   let hash = 5381;
   for (let i = 0; i < body.length; i += 1) hash = ((hash << 5) + hash + body.charCodeAt(i)) >>> 0;
   const hex = hash.toString(16).padStart(8, "0");
-  const key = `coreav_${hex}`;
-  const requestId = `corereq_${hex}`;
+  const suffix = attempt === undefined ? "" : `_a${attempt}`;
+  const key = `coreav_${hex}${suffix}`;
+  const requestId = `corereq_${hex}${suffix}`;
   if (!CORE_IDENTITY.test(key) || !CORE_IDENTITY.test(requestId)) throw new Error("core identity");
   return { "idempotency-key": key, "x-request-id": requestId };
 }

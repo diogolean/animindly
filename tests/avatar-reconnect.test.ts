@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, beforeEach, it } from "node:test";
+import { avatarBuilds } from "../app/api/avatars/attempts";
 import { avatarMessageCode, avatarReconnect, avatarSubmission, coreAvatarIdentity, readAvatarAttempt, rememberedAvatarPoll, submitCoreAvatar } from "../lib/avatar-core";
 import { ownsResource } from "../lib/accounts/owned";
 import { apiErrorMessage, translate } from "../lib/i18n";
@@ -84,12 +85,13 @@ it("reconnects during a dropped POST, isolates owners and delivers the saved pup
     if (url === "https://core.invalid/v1/health") return Response.json({ dryRun: false });
     assert.equal(url, "https://core.invalid/v1/avatars");
     assert.equal(init.method, "POST");
-    const identity = coreAvatarIdentity(String(init.body));
+    const identity = coreAvatarIdentity(String(init.body), 1);
     const headers = new Headers(init.headers);
     assert.equal(headers.get("x-animind-admin"), "test-admin-only");
     assert.equal(headers.get("x-animind-user"), owner.id);
     assert.equal(headers.get("idempotency-key"), identity["idempotency-key"]);
-    assert.equal(headers.get("x-request-id"), storage.value);
+    assert.equal(headers.get("x-request-id"), identity["x-request-id"]);
+    assert.notEqual(identity["x-request-id"], storage.value);
     calls++;
     await waiting;
     return Response.json(puppet);
@@ -100,6 +102,8 @@ it("reconnects during a dropped POST, isolates owners and delivers the saved pup
   const running = scheduled[0]();
   now += 270_000;
   const spec = avatarReconnect(rememberedAvatarPoll(storage))!;
+  const store = await avatarBuilds(owner.id);
+  assert.equal((await store.find(storage.value))?.coreId, `${storage.value}_a1`);
   assert.deepEqual(await readAvatarAttempt(spec.path, signal), { pending: true });
   assert.equal((await post()).status, 202);
   assert.equal(calls, 1);
@@ -111,6 +115,7 @@ it("reconnects during a dropped POST, isolates owners and delivers the saved pup
   const saved = await readAvatarAttempt(spec.path, signal);
   assert.ok("jobs" in saved && saved.review?.ready);
   assert.equal(saved.requestId, puppet.id);
+  assert.equal((await store.find(storage.value))?.coreId, puppet.id);
   assert.equal(saved.views?.front.layers[0].url, "/api/files/ada/head.png");
   assert.equal(await ownsResource(owner.id, "file", "ada/head.png"), true);
   assert.deepEqual(await (await post()).json(), saved);
@@ -206,14 +211,24 @@ function wireRequest(init: RequestInit) {
   };
 }
 
-it("lets only one parallel retry replace a failed build, preserving the live request and key", async (t) => {
+// A failed build still consumed the identity at the core's paid-step ledger.
+function reserve(calls: ReturnType<typeof wireRequest>[], init: RequestInit) {
+  const next = wireRequest(init);
+  const replay = calls.some((prior) => prior["idempotency-key"] === next["idempotency-key"]
+    || prior["x-request-id"] === next["x-request-id"]);
+  calls.push(next);
+  if (replay) return Response.json({ detail: "spend:replay" }, { status: 409 });
+}
+
+it("lets one parallel retry replace a failed build with a new paid-step identity", async (t) => {
   t.mock.method(console, "warn", () => {});
   const input = { ...body, prompt: "A speech by Lin about retries" };
   const { pollId } = avatarSubmission(input.prompt, input.language);
   const calls: ReturnType<typeof wireRequest>[] = [];
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
     if (url.endsWith("/health")) return Response.json({ dryRun: calls.length > 0 });
-    calls.push(wireRequest(init));
+    const refused = reserve(calls, init);
+    if (refused) return refused;
     if (calls.length === 1) return Response.json({ detail: "avatar_build:rig:PrivateError" }, { status: 500 });
     return Response.json({ ...puppet, id: "lin_retry" });
   });
@@ -228,7 +243,28 @@ it("lets only one parallel retry replace a failed build, preserving the live req
   const expected = JSON.stringify({
     prompt: input.prompt, name: "Lin", language: input.language, reuse: false, generate: true,
   });
-  assert.deepEqual(calls, Array(2).fill({ body: expected, ...coreAvatarIdentity(expected) }));
+  assert.deepEqual(calls, [1, 2].map((attempt) => ({ body: expected, ...coreAvatarIdentity(expected, attempt) })));
+});
+
+it("rotates both legacy headers for a saved failure without an attempt number", async (t) => {
+  const input = { ...body, prompt: "A speech by Leo" };
+  const { pollId } = avatarSubmission(input.prompt, input.language);
+  const wire = JSON.stringify({ prompt: input.prompt, name: "Leo", language: input.language, reuse: false, generate: true });
+  const legacy = coreAvatarIdentity(wire);
+  assert.equal(pollId, legacy["x-request-id"]);
+  const store = await avatarBuilds(owner.id);
+  assert.ok(await store.claim({
+    pollId, coreId: legacy["x-request-id"], startedAt: Date.now(),
+    result: { status: 502, body: { code: "avatar_build_failed", error: "Failed" } },
+  }));
+  const calls = [{ body: wire, ...legacy }];
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    return reserve(calls, init) ?? Response.json({ ...puppet, id: "leo_retry" });
+  });
+  assert.equal((await (await post(input)).json()).requestId, "leo_retry");
+  assert.equal((await (await get(pollId)).json()).requestId, "leo_retry");
+  assert.deepEqual(calls[1], { body: wire, ...coreAvatarIdentity(wire, 2) });
+  assert.equal(calls.length, 2);
 });
 
 it("retries a lost response only on explicit POST after expiry and a final core miss", async (t) => {
@@ -243,7 +279,8 @@ it("retries a lost response only on explicit POST after expiry and a final core 
     if (url.endsWith("/health")) return Response.json({});
     calls.push(`${init.method} ${url}`);
     if (init.method === "GET") return Response.json({}, { status: 404 });
-    builds.push(wireRequest(init));
+    const refused = reserve(builds, init);
+    if (refused) return refused;
     if (builds.length === 1) throw new TypeError("connection closed");
     return Response.json({ ...puppet, id: "grace_retry" });
   });
@@ -262,11 +299,12 @@ it("retries a lost response only on explicit POST after expiry and a final core 
   ]);
   assert.equal((await (await post(input)).json()).requestId, "grace_retry");
   assert.equal((await (await get(pollId)).json()).requestId, "grace_retry");
-  assert.deepEqual(builds[0], builds[1]);
+  assert.deepEqual(builds[1], { body: builds[0].body, ...coreAvatarIdentity(builds[0].body, 2) });
+  const lookup = `GET https://core.invalid/v1/avatars/${builds[0]["x-request-id"]}`;
   assert.deepEqual(calls, [
     "POST https://core.invalid/v1/avatars",
-    `GET https://core.invalid/v1/avatars/${pollId}`,
-    `GET https://core.invalid/v1/avatars/${pollId}`,
+    lookup,
+    lookup,
     "POST https://core.invalid/v1/avatars",
   ]);
 });

@@ -104,7 +104,7 @@ async function inspectBuild(ownerId: string, store: Awaited<ReturnType<typeof av
     };
   }
   if ("requestId" in result.body) {
-    await store.replace(build, { ...build, transportFailure: false, result });
+    await store.replace(build, { ...build, coreId: result.body.requestId, transportFailure: false, result });
   }
   return { response: await deliver(ownerId, result), retryable: false };
 }
@@ -146,13 +146,14 @@ export async function POST(req: Request) {
       const checked = await inspectBuild(actor.id, store, existing);
       if (!checked.retryable) return checked.response;
     }
-    // Retry the identical wire body, including dryRun. Older claims only recorded the core ID.
+    // The spend ledger reserves steps even on failure. Rotate both headers only
+    // when taking a new claim, keeping the browser handle and wire body stable.
+    const attempt = existing ? (existing.attempt ?? 1) + 1 : 1;
     const dryRun = existing ? (existing.dryRun ?? existing.coreId !== pollId) : await coreReportsDryRun();
     const coreBody = JSON.stringify(avatarGenerateBody({ ...input, dryRun }));
-    const identity = coreAvatarIdentity(coreBody);
+    const identity = coreAvatarIdentity(coreBody, attempt);
     const build: Build = {
-      pollId, coreId: identity["x-request-id"], dryRun, startedAt: Date.now(),
-      attempt: existing ? (existing.attempt ?? 1) + 1 : 1,
+      pollId, coreId: identity["x-request-id"], dryRun, startedAt: Date.now(), attempt,
     };
     const claimed = existing ? await store.replace(existing, build) : await store.claim(build);
     if (!claimed) return pending(build);
@@ -164,7 +165,8 @@ export async function POST(req: Request) {
       const startedAt = Date.now();
       const proxied = await proxyJson("/avatars", { method: "POST", headers, body: coreBody });
       const { result, transportFailure } = await avatarResponse(proxied, actor.id, startedAt, "POST");
-      const saved = await store.replace(build, { ...build, transportFailure, result });
+      const coreId = "requestId" in result.body ? result.body.requestId : build.coreId;
+      const saved = await store.replace(build, { ...build, coreId, transportFailure, result });
       return saved && !transportFailure ? result : null;
     };
     // The browser can leave as soon as the claim commits. Keep the synchronous API for other clients.
