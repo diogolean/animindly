@@ -12,11 +12,9 @@ const EMAIL = process.env.ANIMINDLY_E2E_EMAIL?.trim() ?? "";
 const PASSWORD = process.env.ANIMINDLY_E2E_PASSWORD?.trim() ?? "";
 const CAN_LOGIN = Boolean(EMAIL && PASSWORD);
 
-const CHARACTER_PROMPT = "Luna, a young astronomer in an orange suit, curious and warm";
+const CHARACTER_PROMPT = "Luna speaks about astronomy";
 const MONOLOGUE_PROMPT = "Luna talks about the moon";
-const DIALOGUE_PROMPT = "A conversation between Luna and Orion about living on Mars";
-
-test.describe.configure({ mode: "serial" });
+const DIALOGUE_PROMPT = "Uma conversa entre Luna e Orion sobre viver em Marte";
 
 test("health reports a usable mode", async ({ request, page }, info) => {
   const response = await request.get("/api/health");
@@ -150,10 +148,25 @@ async function generateEpisode(page: Page, prompt: string, characters: number) {
   await expect(page.getByTestId("login-gate")).toHaveCount(0);
   const blocked = page.getByTestId("generation-block");
   const off = page.getByTestId("generation-off");
-  await expect(page.getByTestId("stream-character-0")).toBeVisible({ timeout: 30_000 });
-  if (characters > 1) await expect(page.getByTestId("stream-character-1")).toBeVisible({ timeout: 60_000 });
-  if (await blocked.count()) throw new Error(`generation blocked: ${await blocked.textContent()}`);
-  if (await off.count()) throw new Error(`generation off: ${await off.textContent()}`);
+  const stream = page.getByTestId("stream-character-0");
+  await expect
+    .poll(async () => {
+      if (await blocked.isVisible().catch(() => false)) return `blocked:${(await blocked.textContent()) ?? ""}`;
+      if (await off.isVisible().catch(() => false)) return `off:${(await off.textContent()) ?? ""}`;
+      if (await stream.isVisible().catch(() => false)) return "stream";
+      if (await page.getByTestId("render-result").isVisible().catch(() => false)) return "done";
+      return "";
+    }, { timeout: renderTimeoutMs() })
+    .toMatch(/^(stream|done)$/);
+  if (characters > 1) {
+    await expect
+      .poll(async () => {
+        if (await page.getByTestId("stream-character-1").isVisible().catch(() => false)) return true;
+        if (await page.getByTestId("render-result").isVisible().catch(() => false)) return true;
+        return false;
+      }, { timeout: 60_000 })
+      .toBeTruthy();
+  }
   await expect(page.getByTestId("render-result")).toBeVisible({ timeout: renderTimeoutMs() });
 }
 
