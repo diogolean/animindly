@@ -24,7 +24,7 @@ export function SiteHeader() {
             h.mode === "core"
               ? h.core?.ok
                 ? {
-                    label: h.core.generator === "gemini" ? translate(locale, "coreLive") : translate(locale, "coreMockArt"),
+                    label: h.core.generator === "mock" ? translate(locale, "coreMockArt") : translate(locale, "coreLive"),
                     tone: "text-emerald-600 dark:text-emerald-400",
                     note: h.core.generatorNote,
                   }

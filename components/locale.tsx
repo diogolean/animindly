@@ -1,9 +1,18 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { translate, type Locale, type MessageKey } from "@/lib/i18n";
 
 const KEY = "animindly-locale";
+
+function subscribeLocale(update: () => void) {
+  window.addEventListener("storage", update);
+  window.addEventListener(KEY, update);
+  return () => {
+    window.removeEventListener("storage", update);
+    window.removeEventListener(KEY, update);
+  };
+}
 
 const LocaleContext = createContext<{
   locale: Locale;
@@ -16,20 +25,18 @@ const LocaleContext = createContext<{
 });
 
 export function LocaleProvider({ children }: { children: ReactNode }) {
-  const [locale, setLocaleState] = useState<Locale>("en");
-  useEffect(() => {
-    const stored = window.localStorage.getItem(KEY);
-    if (stored === "pt-BR" || stored === "en") setLocaleState(stored);
-  }, []);
+  const locale = useSyncExternalStore<Locale>(subscribeLocale,
+    () => window.localStorage.getItem(KEY) === "pt-BR" ? "pt-BR" : "en", () => "en");
+  const t = useCallback((key: MessageKey) => translate(locale, key), [locale]);
   useEffect(() => {
     document.documentElement.lang = locale;
   }, [locale]);
   const setLocale = (next: Locale) => {
     window.localStorage.setItem(KEY, next);
-    setLocaleState(next);
+    window.dispatchEvent(new Event(KEY));
   };
   return (
-    <LocaleContext.Provider value={{ locale, setLocale, t: (key) => translate(locale, key) }}>
+    <LocaleContext.Provider value={{ locale, setLocale, t }}>
       {children}
     </LocaleContext.Provider>
   );

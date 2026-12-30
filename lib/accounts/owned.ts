@@ -20,7 +20,7 @@ type Kind = "job" | "file";
 let schema: { url: string; ready: Promise<void> } | null = null;
 const chains = new Map<string, Promise<unknown>>();
 
-function usePostgres(): boolean {
+function usesPostgres(): boolean {
   return Boolean(databaseUrl());
 }
 
@@ -140,7 +140,7 @@ export function resourcesInText(text: string): { jobs: string[]; files: string[]
 async function claim(userId: string, kind: Kind, key: string): Promise<void> {
   const owner = opaqueUserId(userId);
   if (!owner) return;
-  if (usePostgres()) {
+  if (usesPostgres()) {
     const db = await ready();
     await db`INSERT INTO animind_owned (kind, key, user_id, created_at)
       VALUES (${kind}, ${key}, ${owner}, ${new Date().toISOString()})
@@ -166,7 +166,7 @@ export async function rememberOwned(userId: string, text: string): Promise<void>
 export async function ownsResource(userId: string, kind: Kind, key: string): Promise<boolean> {
   const owner = opaqueUserId(userId);
   if (!owner) return false;
-  if (usePostgres()) {
+  if (usesPostgres()) {
     const db = await ready();
     const rows = await db`SELECT user_id FROM animind_owned WHERE kind = ${kind} AND key = ${key} LIMIT 1`;
     return rows[0]?.user_id === owner;

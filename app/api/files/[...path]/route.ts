@@ -16,7 +16,12 @@ async function perform(actor: PublicUser, req: Request, { params }: { params: Pr
   const range = req.headers.get("range");
   const response = await coreFetch(`/files/${key.split("/").map(encodeURIComponent).join("/")}`, {
     headers: { ...coreUserHeader(actor.id), ...(range ? { range } : {}) },
-  });
+  }).catch(() => null);
+  if (!response) return json({ error: "Núcleo indisponível", code: "core_unavailable" }, 502);
+  if (!response.ok) {
+    const range = response.headers.get("content-range");
+    return new Response(null, { status: response.status, headers: range ? { "content-range": range } : {} });
+  }
   const headers = new Headers();
   for (const name of ["content-type", "content-length", "content-range", "accept-ranges", "etag", "last-modified"]) {
     const value = response.headers.get(name);

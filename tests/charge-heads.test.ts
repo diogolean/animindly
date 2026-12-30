@@ -15,6 +15,7 @@ import {
 import { chargeCharacterRig, facePreview, presentPairMember } from "../lib/charge-parity";
 import { decodePngRgba, encodePngRgba } from "../lib/png-rgba";
 import { closeFrame, FACE_TEMPLATE } from "../lib/stage-frame";
+import { recoverPaintedEyes } from "../lib/eye-rig";
 
 const root = process.cwd();
 const approvedDir = path.join(root, "private/characters/einstein-charge-approved");
@@ -91,6 +92,13 @@ describe("charge head fallback", () => {
     assert.ok(layer);
     const eyeY = layer.y + layer.h * ((632 + 11 - 334) / 558);
     assert.ok(Math.abs((eyeY - frame.y) / frame.h - FACE_TEMPLATE.eyeLine) < 0.04);
+    const measured = recoverPaintedEyes(decoded);
+    assert.ok(measured);
+    const sockets = measured.sockets.map((box) => ({ ...box, x: layer.x + box.x, y: layer.y + box.y }));
+    const aligned = closeFrame(rig.views.front, sockets);
+    const actualY = (Math.min(...sockets.map((box) => box.y)) + Math.max(...sockets.map((box) => box.y + box.h))) / 2;
+    assert.ok(Math.abs((actualY - aligned.y) / aligned.h - FACE_TEMPLATE.eyeLine) < 0.002);
+    assert.ok(aligned.y <= layer.y && aligned.y + aligned.h >= layer.y + layer.h);
     assert.equal(await chargeHeadPng("head_3q_left.png"), null);
     const route = readFileSync(path.join(root, "app/api/packs/charge-approved/[file]/route.ts"), "utf8");
     assert.match(route, /export async function PUT/);

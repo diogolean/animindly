@@ -1,6 +1,6 @@
 import type { ScenarioRequest, ScenarioResolution } from "@/lib/contract";
 import { guardedGeneration } from "@/lib/accounts/generation";
-import { coreFetch, coreMode, json, rewriteFileUrls } from "@/lib/core";
+import { coreMode, json, proxyJson } from "@/lib/core";
 import { placeForPersona, placeForPrompt } from "@/lib/eras";
 
 export async function POST(req: Request) {
@@ -35,17 +35,8 @@ async function perform(req: Request) {
   if (body.mode === "prompt" && !body.prompt?.trim()) return json({ error: "Descreva o cenário" }, 400);
 
   if (coreMode() === "core") {
-    try {
-      const response = await coreFetch("/scenarios", { method: "POST", body: JSON.stringify(body) });
-      if (response.ok) {
-        const text = rewriteFileUrls(await response.text());
-        return new Response(text, { status: response.status, headers: { "content-type": "application/json" } });
-      }
-      if (response.status !== 404 && response.status !== 405 && response.status !== 501)
-        return json({ error: `Erro do núcleo ${response.status}` }, response.status);
-    } catch {
-      // A scenery outage must not block the built-in fallback.
-    }
+    const response = await proxyJson("/scenarios", { method: "POST", body: JSON.stringify(body) });
+    if (![404, 405, 501].includes(response.status)) return response;
   }
   return json(fallback(body));
 }

@@ -1,6 +1,6 @@
 import type { CharacterPreviewRequest } from "@/lib/contract";
 import { guardedGeneration } from "@/lib/accounts/generation";
-import { coreFetch, coreMode, coreOff, json, rewriteFileUrls } from "@/lib/core";
+import { coreMode, coreOff, json, proxyJson } from "@/lib/core";
 import { mockCreatePreview } from "@/lib/mock";
 
 export async function POST(req: Request) {
@@ -24,22 +24,7 @@ async function perform(req: Request) {
   const mode = coreMode();
   if (mode === "off") return coreOff();
   if (mode === "core") {
-    // The live core has no /v1/preview. A local SVG must not stand in for the cut-out.
-    try {
-      const response = await coreFetch("/preview", { method: "POST", body: JSON.stringify(body) });
-      if (response.ok) {
-        return new Response(rewriteFileUrls(await response.text()), {
-          status: response.status,
-          headers: { "content-type": "application/json" },
-        });
-      }
-      return json(
-        { error: "O núcleo não oferece uma prévia SVG. O personagem aparece quando o recorte fica pronto." },
-        [404, 405, 501].includes(response.status) ? 501 : response.status,
-      );
-    } catch (error) {
-      return json({ error: `Núcleo indisponível: ${(error as Error).message}` }, 502);
-    }
+    return proxyJson("/preview", { method: "POST", body: JSON.stringify(body) });
   }
   return json(mockCreatePreview(body), 201);
 }
