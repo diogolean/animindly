@@ -29,6 +29,16 @@ test("health reports a usable mode", async ({ request, page }, info) => {
   await expect(page.getByTestId("core-mode")).toBeVisible();
   await expectNoHorizontalOverflow(page);
   await snap(page, info, "home");
+
+  await open(page, "/login");
+  await expect(page.getByTestId("login-email")).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  await snap(page, info, "login-page");
+
+  await open(page, "/characters");
+  await expect(page.getByTestId("my-characters")).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  await snap(page, info, "characters-guest");
 });
 
 test("login when credentials are set", async ({ page }, info) => {
