@@ -1,22 +1,25 @@
+import { after } from "next/server";
 import { generationSwitch, realAvatarCall } from "@/lib/accounts/generation-policy";
 import { newId } from "@/lib/accounts/paths";
 import { isUser, requireUser } from "@/lib/accounts/http";
 import { rememberOwned } from "@/lib/accounts/owned";
 import { charactersFor } from "@/lib/accounts/store";
 import { cancelAvatarAttempt, decideAvatarRequest, fileAvatarStore } from "@/lib/avatar-batch";
-import { avatarGenerateBody, avatarMissBody, avatarReconnect, avatarTransport, coreAvatarIdentity, labelOfflineAttempt, presentCorePayload, promptForCore } from "@/lib/avatar-core";
-import { avatarAttemptKey, inferAvatarPlan } from "@/lib/avatar-plan";
+import { avatarGenerateBody, avatarMissBody, avatarReconnect, avatarSubmission, avatarTransport, coreAvatarIdentity, labelOfflineAttempt, presentCorePayload } from "@/lib/avatar-core";
 import { coreMode, coreUserHeader, json, proxyJson } from "@/lib/core";
 import { productEnv } from "@/lib/product-env";
 import { providerForMode, quoteCall, readSpendLimits } from "@/lib/spend/policy";
 import type { AvatarAttempt, LanguageCode } from "@/lib/contract";
+import { avatarBuilds, type Build } from "./attempts";
+
+export const maxDuration = 300;
 
 /**
  * Confirms an avatar for the signed-in owner. A real proxy is only for admin
  * or super_admin, and only after the generation switch and a published price.
  * Core mode does not reserve a local spend row: the core ledger is the only
- * charge. A retry of the same request returns the stored attempt. Everyone
- * else, and every core-off request, stays on the labeled fixture.
+ * charge. Only an explicit POST can replace a failed attempt; reconnects
+ * and duplicate clicks on a pending or successful build only read it.
  */
 
 /** The core accepts dry-run only when this process and the core both say so. */
@@ -36,6 +39,33 @@ function strings(value: unknown, limit: number): string[] {
   return value.filter((item): item is string => typeof item === "string").slice(0, limit);
 }
 
+function pending(build: Build) {
+  return json({ requestId: build.pollId, code: "avatar_pending" }, 202);
+}
+
+/** Structured build reasons are already logged by the shared avatar/character proxy. */
+async function avatarResponse(response: Response, ownerId: string, startedAt: number, method: "GET" | "POST") {
+  const payload = await response.json().catch(() => null);
+  const transportFailure = !response.ok && payload?.transportFailure === true;
+  const result = presentCorePayload(response.status, payload, ownerId, method);
+  if ("error" in result.body && result.body.code && !result.body.reason) {
+    console.warn(JSON.stringify({
+      coreStatus: transportFailure ? null : response.status,
+      code: result.body.code,
+      durationMs: Date.now() - startedAt,
+    }));
+  }
+  return { result, transportFailure };
+}
+
+async function deliver(ownerId: string, result: ReturnType<typeof presentCorePayload>) {
+  if ("requestId" in result.body) {
+    if (result.body.ownerId !== ownerId) return json(avatarMissBody(), 404);
+    await rememberOwned(ownerId, JSON.stringify(result.body));
+  }
+  return json(result.body, result.status);
+}
+
 export async function GET(req: Request) {
   const actor = await requireUser();
   if (!isUser(actor)) return actor;
@@ -43,24 +73,45 @@ export async function GET(req: Request) {
   const spec = avatarReconnect(requestId);
   if (!spec) return json(avatarMissBody(), 404);
   if (avatarTransport(coreMode()) === "core") {
-    const proxied = await proxyJson(`/avatars/${encodeURIComponent(requestId)}`, {
-      method: "GET",
-      headers: coreUserHeader(actor.id),
-    });
-    const payload = await proxied.json().catch(() => null);
-    const presented = presentCorePayload(proxied.status, payload, actor.id);
-    if (presented.status === 200 && "requestId" in presented.body && presented.body.ownerId === actor.id) {
-      const store = fileAvatarStore();
-      if (store.find(actor.id, presented.body.requestId)) store.update(actor.id, presented.body.requestId, presented.body);
-      return json(presented.body);
+    const store = await avatarBuilds(actor.id);
+    const build = await store.find(requestId);
+    if (!build) return json(avatarMissBody(), 404);
+    // An owner may have lost their generation privileges since the build.
+    if (actor.role !== "admin" && actor.role !== "super_admin" && build.result && "reason" in build.result.body) {
+      const { code, error } = build.result.body;
+      return json({ code, error }, build.result.status);
     }
-    const local = fileAvatarStore().find(actor.id, requestId);
-    if (local && local.ownerId === actor.id) return json(local);
-    return json(presented.body, presented.status);
+    return (await inspectBuild(actor.id, store, build)).response;
   }
   const found = fileAvatarStore().find(actor.id, requestId);
   if (!found || found.ownerId !== actor.id) return json(avatarMissBody(), 404);
   return json(labelOfflineAttempt(found));
+}
+
+/** A failed lookup is not proof that the original paid call failed. */
+async function inspectBuild(ownerId: string, store: Awaited<ReturnType<typeof avatarBuilds>>, build: Build) {
+  if (build.result && !build.transportFailure && build.result.body.code !== "avatar_result_unknown") {
+    return { response: await deliver(ownerId, build.result), retryable: "error" in build.result.body };
+  }
+  if (Date.now() - build.startedAt < (maxDuration + 30) * 1000) {
+    return { response: pending(build), retryable: false };
+  }
+  const startedAt = Date.now();
+  const proxied = await proxyJson(`/avatars/${encodeURIComponent(build.coreId)}`, {
+    method: "GET",
+    headers: coreUserHeader(ownerId),
+  });
+  const { result } = await avatarResponse(proxied, ownerId, startedAt, "GET");
+  if (result.status === 404) {
+    return {
+      response: json({ code: "avatar_result_unknown", error: "Não foi possível confirmar o resultado do avatar" }, 504),
+      retryable: true,
+    };
+  }
+  if ("requestId" in result.body) {
+    await store.replace(build, { ...build, coreId: result.body.requestId, transportFailure: false, result });
+  }
+  return { response: await deliver(ownerId, result), retryable: false };
 }
 
 export async function POST(req: Request) {
@@ -93,37 +144,43 @@ export async function POST(req: Request) {
     priceMinor: price ? price.minor : null,
   });
   if (gate.allow) {
-    const plan = inferAvatarPlan(prompt, language);
-    const names = plan.participants.filter((item) => plan.selectedIds.includes(item.id)).map((item) => item.name);
-    const store = fileAvatarStore();
-    const key = `core:${avatarAttemptKey(`${plan.prompt}\n${plan.language}\n${plan.requestedResolution}`, names)}`;
-    const existing = store.read(actor.id, key);
-    if (existing?.transport === "core" && existing.ownerId === actor.id) {
-      await rememberOwned(actor.id, JSON.stringify(existing));
-      return json(existing);
+    const { input, pollId } = avatarSubmission(prompt, language);
+    const store = await avatarBuilds(actor.id);
+    const existing = await store.find(pollId);
+    if (existing) {
+      const checked = await inspectBuild(actor.id, store, existing);
+      if (!checked.retryable) return checked.response;
     }
-    const headers: Record<string, string> = { ...coreUserHeader(actor.id) };
-    const adminToken = productEnv("ADMIN_TOKEN");
-    if (adminToken) headers["x-animind-admin"] = adminToken;
-    const coreBody = JSON.stringify(avatarGenerateBody({
-      prompt: promptForCore(prompt, names),
-      name: (names[0] ?? "person").slice(0, 40),
-      language: language ?? plan.language,
-      dryRun: await coreReportsDryRun(),
-    }));
-    Object.assign(headers, coreAvatarIdentity(coreBody));
-    const proxied = await proxyJson("/avatars", {
-      method: "POST",
-      headers,
-      body: coreBody,
-    });
-    const payload = await proxied.json().catch(() => null);
-    const presented = presentCorePayload(proxied.status, payload, actor.id);
-    if (presented.status === 200 && "requestId" in presented.body && presented.body.ownerId === actor.id) {
-      await rememberOwned(actor.id, JSON.stringify(presented.body));
-      return json(store.save(actor.id, key, presented.body));
+    // The spend ledger reserves steps even on failure. Rotate both headers only
+    // when taking a new claim, keeping the browser handle and wire body stable.
+    const attempt = existing ? (existing.attempt ?? 1) + 1 : 1;
+    const dryRun = existing ? (existing.dryRun ?? existing.coreId !== pollId) : await coreReportsDryRun();
+    const coreBody = JSON.stringify(avatarGenerateBody({ ...input, dryRun }));
+    const identity = coreAvatarIdentity(coreBody, attempt);
+    const build: Build = {
+      pollId, coreId: identity["x-request-id"], dryRun, startedAt: Date.now(), attempt,
+    };
+    const claimed = existing ? await store.replace(existing, build) : await store.claim(build);
+    if (!claimed) return pending(build);
+
+    const generate = async () => {
+      const headers: Record<string, string> = { ...coreUserHeader(actor.id), ...identity };
+      const adminToken = productEnv("ADMIN_TOKEN");
+      if (adminToken) headers["x-animind-admin"] = adminToken;
+      const startedAt = Date.now();
+      const proxied = await proxyJson("/avatars", { method: "POST", headers, body: coreBody });
+      const { result, transportFailure } = await avatarResponse(proxied, actor.id, startedAt, "POST");
+      const coreId = "requestId" in result.body ? result.body.requestId : build.coreId;
+      const saved = await store.replace(build, { ...build, coreId, transportFailure, result });
+      return saved && !transportFailure ? result : null;
+    };
+    // The browser can leave as soon as the claim commits. Keep the synchronous API for other clients.
+    if (req.headers.get("prefer") === "respond-async") {
+      after(async () => { await generate(); });
+      return pending(build);
     }
-    return json(presented.body, presented.status);
+    const result = await generate();
+    return result ? deliver(actor.id, result) : pending(build);
   }
   if (gate.code !== "core_off") {
     const error = gate.code === "disabled" ? "Geração desligada" : "Preço desta chamada não está publicado";
