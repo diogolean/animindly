@@ -110,10 +110,21 @@ The Next.js app reads [`.env.example`](../.env.example). Image, script, and spee
 | --- | --- |
 | What | HTTP API this app proxies to. Holds the Gemini, DeepSeek, Together, and OpenRouter keys above, plus local edge-tts (no account, no invoice) and the Rhubarb binary (no account). |
 | Repo | [diogolean/Omni-Engine](https://github.com/diogolean/Omni-Engine) |
-| Env vars (this app) | `ANIMINDLY_CORE_URL` (older `ANIMIND_CORE_URL`, then `CORE_URL`), `ANIMINDLY_CORE_KEY` (same value as the core's `CORE_API_KEY`; older `ANIMIND_CORE_KEY`, then `CORE_API_KEY`). Dev only: `ANIMINDLY_CORE_MOCK=1` when no core URL is set (`ANIMIND_CORE_MOCK` still works). |
+| Env vars (this app) | `ANIMINDLY_CORE_URL` (older `ANIMIND_CORE_URL`, then `CORE_URL`), `ANIMINDLY_CORE_KEY` (same value as the core's `CORE_API_KEY`; older `ANIMIND_CORE_KEY`, then `CORE_API_KEY`). Dev only: `ANIMINDLY_CORE_MOCK=1` overrides even a configured URL (`ANIMIND_CORE_MOCK` still works). |
 | Where the values live | This app's `.env.local`, and Vercel env if the preview should reach a running core. The core's own provider keys stay on the core. Never git. |
 | Invoices | None for the core process. Provider invoices are the rows above. |
 | Metering | `products/animind_core` is on branch `feat/animind-core-api`, not the default branch. This app records provider, model, usage, and cost only from the response fields in the contract below. A missing or unknown cost stays null and is not stored as 0. The model is not inferred from this app's environment. The core change belongs in a later draft PR on Omni-Engine. This repo does not write that repository. |
+
+### Episode configuration on Vercel
+
+For `animindly.com` (`feat/mvp-ui`), set these **server-side** in the environment serving the domain. Redeploy after changing settings. Do not use `NEXT_PUBLIC_` for credentials.
+
+1. `ANIMINDLY_CORE_URL`: reachable HTTPS base of the existing core, **without** `/v1`, query parameters or credentials. `ANIMINDLY_CORE_KEY`: bearer secret matching `CORE_API_KEY` on that service.
+2. Set `ANIMINDLY_CORE_MOCK=0` and remove `ANIMIND_CORE_MOCK`. Each nonblank `ANIMINDLY_*` value wins over its `ANIMIND_*` alias. Only the exact effective flag `1` forces mock. Otherwise a configured URL means `core`; no URL means `off`. `GET /api/health` should show `mode: "core"` and `core.ok: true`. This checks reachability, not paid authorization or credit.
+3. Keep the signed-in account, Postgres and Blob settings above. The current generation policy permits `admin` and `super_admin` only. Set `ANIMINDLY_GENERATION=1`, `ANIMINDLY_GENERATION_CONCURRENCY` and **all** `ANIMINDLY_SPEND_*` limits in [the table below](#this-app-no-outside-account). Use operator-approved ceilings and a timeout suitable for synchronous character creation (maximum 120000 ms). Prefer `ANIMINDLY_SPEND_MAX_RETRIES=0` for paid POSTs. Allow for the chosen 30/60/90-second duration.
+4. `ANIMINDLY_PRICE_TABLE_JSON` must contain approved USD cents per call for `character`, `scenario` and `render`, each with `provider: "core"` and `model: "unspecified"`; `plan` enables optional core planning, otherwise local rules work. See `lib/spend/prices.ts` for version, source and date fields. Never use test prices in production. A debate reserves two character calls and one scene and render each. Polls and MP4 range requests never start generation. The core's own ledger, credentials and limits must also permit these operations.
+
+On the **core**, use the hosted matte adapter with `ANIMIND_MATTE_PROVIDER=auto` (Gemini segmentation when `GEMINI_API_KEY` is available and neither hosted cutout credential is present; chroma if no keys). `ANIMIND_MATTE_PROVIDER=chroma` explicitly selects the non-BiRefNet fallback. No `FAL_KEY`, local BiRefNet or new VPS is required by the web app. A key set only on a web deployment is not automatically available to a separate core process.
 
 ### Minimum core response contract
 
@@ -151,7 +162,7 @@ Rate, concurrency, and budget are the ledger. There is no process-memory limiter
 | `POST /api/characters` | `character` reservation. | Ledger. |
 | `POST /api/scenarios` | `scenario` reservation. | Ledger. |
 | `POST /api/personas/deep` and `GET /api/personas/deep` | `persona_deep` reservation. | Ledger. |
-| `GET /api/personas/sheet` | Core mode: `persona_sheet` reservation and a proxy to the core contract, with `X-Animind-User`. Any other mode: labeled Wikiquote fixture from the file cache, no reservation and no provider. | Ledger only in core mode. The fixture path does not call the core. |
+| `GET /api/personas/sheet` | Core mode: unbilled proxy with `X-Animind-User`. Any other mode: labeled Wikiquote fixture from the file cache. | Session required in core mode. The fixture path does not call the core. |
 | `GET /api/jobs/:id` | `job` read. Amounts stay null. A usage object on the payload can fill the matching reservation once. A missing `reportedMinor` stays null. | Session required, then the owning account. A visitor is 401. Another account is 404. No money reservation. |
 | `GET /api/files/*` | `file` read. Amounts stay null. | Session required, then the owning account. A visitor is 401. Another account is 404. No money reservation. |
 | `GET /api/voices` | Local catalog. No ledger row. | None. |

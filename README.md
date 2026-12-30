@@ -10,15 +10,14 @@ PWA (Next.js 16 App Router, React 19, TypeScript, Tailwind 4, shadcn/ui, framer-
   - `POST /api/characters` → `Character` (camadas: cabeça, olhos, sobrancelhas, visemas da boca, corpo; ou rig de foto com mandíbula)
   - `POST /api/render` → `RenderJob`
   - `GET /api/jobs/:id` → `RenderJob` (com `result.script`, `audioUrl`, `videoUrl`)
-  - `GET /api/tones` → catálogo de tons do núcleo (`/v1/tones`)
-  - `GET /api/voices?lang=` → catálogo de vozes por idioma; tenta `/v1/voices` e usa lista fake no mock/fallback
-  - `POST /api/plan` → prompt livre para `CreationPlan`; tenta o futuro `/v1/plan` e usa a heurística local como fallback
-  - `POST /api/scenarios` → contrato do gerador de cenário; usa cenário existente como fallback enquanto `/v1/scenarios` não existe
-- Com `ANIMINDLY_CORE_URL` definido, as rotas fazem proxy para `${ANIMINDLY_CORE_URL}/v1/*` com `ANIMINDLY_CORE_KEY` (só no servidor). Personagens por descrição são recortados pelo núcleo; catálogo e upload continuam como rig de foto feito no app.
+  - `GET /api/tones` e `GET /api/voices?lang=` → catálogos locais de tons e vozes
+  - `POST /api/plan` → prompt livre para `CreationPlan`; aceita sugestões de `/v1/plan` quando disponível
+  - `POST /api/scenarios` → seleção do cenário em `/v1/scenarios` ou predefinição local
+- Com `ANIMINDLY_CORE_URL` definido e sem a opção explícita de mock, as rotas fazem proxy para `${ANIMINDLY_CORE_URL}/v1/*` com `ANIMINDLY_CORE_KEY` (só no servidor). Personagens por descrição são recortados pelo núcleo; catálogo e upload continuam como rig de foto feito no app.
   - `GET /api/files/*` repassa as camadas PNG, a voz e o `preview.mp4` do núcleo pela mesma origem (o Canvas não fica “tainted” e o MediaRecorder grava).
   - `GET /api/health` diz o modo (`core`, `mock` ou `off`); o cabeçalho mostra “núcleo real”, “mock de dev” ou “núcleo não configurado”.
-- O mock (`lib/mock.ts`, silhuetas e jobs sem estado) é só fallback explícito de dev: `ANIMINDLY_CORE_MOCK=1`. Sem URL e sem essa flag, a API responde 503.
-- **Prévia no navegador:** enquanto o núcleo recorta o personagem, a tela mostra só uma silhueta de carregamento. O SVG local permanece apenas como fallback explícito (`mock de dev` ou núcleo fora). Assim que `POST /v1/characters` responde, as camadas reais entram no lugar. O player do núcleo é o `preview.mp4` (`GET /v1/jobs/:id` → `result.videoUrl`). Sem MP4 (mock), `lib/engine.ts` ainda desenha as camadas no Canvas. O visual cinematográfico (`lib/cinema.ts`) espelha o render do núcleo: cenários em camadas com paralaxe e desfoque de profundidade, luz de recorte e sombra suave nos personagens, câmera com push-in, balanço de mão e cortes por fala (dissolve e chicote), gradação de cor, vinheta, legendas e lower-thirds com nome e fonte.
+- `ANIMINDLY_CORE_MOCK=1` força o mock mesmo com URL. Sem URL e sem essa opção, o modo é `off`. Uma falha do núcleo nunca muda o modo para mock. Veja a [configuração de produção e os limites](docs/ACCOUNTS.md#episode-configuration-on-vercel).
+- Só jobs do mock usam o Canvas sem MP4. Um job real sem `result.videoUrl` mostra erro.
 
 ## Roteiros: citações reais, paráfrases marcadas
 
@@ -32,20 +31,18 @@ PWA (Next.js 16 App Router, React 19, TypeScript, Tailwind 4, shadcn/ui, framer-
 
 ## Prompt único, plano editável e cenário
 
-A tela inicial tem uma única caixa “Descreva sua criação”. Com Automático ligado, `POST /api/plan`
-infere modo (monólogo, diálogo ou debate), personagens, tema, tom, objetivo, estilo, cenário e duração.
-O resultado aparece em chips editáveis; o único clique necessário depois de escrever é **Gerar**.
-Os personagens só são enviados para a factory nesse momento.
+Com **Automático** ligado, escreva “Monólogo de Luna sobre a Lua” (um personagem) ou
+“Debate: Luna e Max discutem o futuro das viagens espaciais” (dois). Confira o elenco
+e clique em **Gerar episódio**. As opções permitem editar o plano. O botão para gerar
+apenas um avatar é independente e não é necessário para o episódio.
 
-`lib/planner.ts` implementa hoje o mesmo contrato com regras determinísticas. A rota tenta primeiro
-o futuro `POST /v1/plan`, portanto trocar a heurística por um planejador barato no núcleo não muda a UI.
-Com Automático desligado, os mesmos controles aparecem juntos na página, incluindo de um a seis
-personagens com nome e prompt próprios. O tipo padrão é `stick` (`type: "stick"` no núcleo).
-`illustrated` vai como `type: "rig"`, o pipeline Aiwake. Sem chave de imagem o núcleo devolve
-as mesmas camadas com `generator` `mock` ou `procedural` e um aviso na tela.
+`lib/episode.ts` cria os personagens em sequência (`illustrated` → `type: "rig"` por padrão;
+`stick` continua no modo manual), escolhe as vozes e envia um único `/api/render`.
+O núcleo produz roteiro, voz e MP4. A tela acompanha `/api/jobs/:id`, mostra a transcrição
+e usa o mesmo `/api/files/.../preview.mp4` autenticado para tocar e baixar o vídeo.
 
 O cenário automático usa `lib/eras.ts` (por exemplo, Sócrates → Ágora). A opção por prompt chama
-`POST /api/scenarios`, que tentará o futuro `/v1/scenarios`; em 404/405/501 escolhe deterministicamente
+`POST /api/scenarios`, que tenta `/v1/scenarios`; em 404/405/501 escolhe deterministicamente
 o cenário existente mais próximo e devolve `source: "fallback"` com uma nota visível na UI.
 
 O switch **Automático** começa ligado. `lib/planner.ts` extrai o elenco e o tema do prompt e delega as
@@ -127,7 +124,7 @@ O histórico do git público ainda contém a cópia antiga que chegou a estar em
 
 ### Geração e gastos
 
-Escrever a ideia na página inicial não chama provedor: o plano local é regra, sem modelo. Qualquer chamada ao núcleo (`/api/render`, `/api/plan` quando o núcleo responde, prévia, personagem, job, arquivo, cenário, persona, voz e tom) passa por `guardedGeneration` antes do `fetch`. Sem `ANIMINDLY_GENERATION=1`, sem os tetos `ANIMINDLY_SPEND_BUDGET_CENTS` e `ANIMINDLY_SPEND_USER_CENTS`, sem timeout, retries e taxa, e sem uma linha de preço para a operação, a chamada não sai. Este repositório não publica id de modelo nem tarifa oficial. Um super admin não fura o teto global. O painel `/admin/gastos` é só dele. `GET /api/health` continua sem medição.
+O plano local usa regras, sem modelo. Personagem, cenário, render e plano remoto passam por `guardedGeneration` antes do `fetch`. Sem `ANIMINDLY_GENERATION=1`, limites e preços publicados, a geração não sai. Consultas a jobs e arquivos usam `guardedRead`: verificam a conta e a propriedade sem nova reserva. O teto global vale também para super admins. O painel `/admin/gastos` é só deles.
 
 ### Audiência
 
@@ -177,9 +174,9 @@ http://localhost:3000/api/auth/google/callback
 
 `http://localhost:3000/api/auth/callback/google` também está cadastrado nesse cliente e o app não usa. `127.0.0.1` é outro host: se o navegador abrir esse, cadastre `http://127.0.0.1:3000/api/auth/google/callback`. O `npm run dev` escuta a porta 3000. `SEED_SUPERADMIN_EMAIL=diogolean@gmail.com` faz esse login Google cair no `super_admin`.
 
-### Modo Vercel (preview de `feat/mvp-ui`, nunca `main`)
+### Modo Vercel (`feat/mvp-ui`)
 
-O preview ainda não existe: esta máquina não tem `VERCEL_TOKEN`, o CLI está deslogado e o repositório não está ligado a um projeto Vercel. Não há deploy de `main` nem de produção para criar daqui. O passo que falta é seu: em [vercel.com/new](https://vercel.com/new) importe `diogolean/animind`, deixe os deploys de Preview ligados e não publique `main`. Conecte o Neon sem branch de banco por preview, e um Blob público. Os nomes das variáveis ficam abaixo; os valores só na Vercel.
+O domínio animindly.com usa a branch `feat/mvp-ui`. Configure o ambiente que serve esse domínio e mantenha as chaves apenas no servidor.
 
 O disco da função some a cada invocação, então o preview não usa `./.data`. Contas ficam no Neon. PNGs e `puppet.json` ficam no Vercel Blob e continuam sendo servidos por `/api/library/assets/...`.
 
@@ -237,7 +234,7 @@ A pasta precisa de `puppet.json`. As fotos de galeria saem de `views/front.png`,
 
 `npm test` cobre papéis, seed, importação, o login com Google (OAuth mockado, sem chamar o Google) e o fato de os bytes não irem parar no JSON. O E2E da biblioteca (`e2e/library.spec.ts`) só roda com `E2E_AUTH_SECRET`, `E2E_DATA_DIR`, `E2E_SUPERADMIN_EMAIL` e `E2E_SUPERADMIN_PASSWORD`.
 
-Com o núcleo, o player oferece dois downloads: a gravação do Canvas (WebM/MP4 do navegador) e o “MP4 do núcleo” (H.264 1280×720 renderizado pelo Rigly).
+Para testar sem chamadas pagas, rode `npm run build` e `npm test`. Para incluir o Chromium em 390×844, instale `npx playwright install chromium --only-shell` e rode `ANIMINDLY_TEST_MP4=/caminho/para/um-video-local.mp4 npm test`. Use um clipe H.264 de teste, sem conteúdo privado. A suíte inicia o Next e um núcleo HTTP local, verifica reprodução, download, limite de gastos, largura e os dois cartões da biblioteca.
 
 ## Contrato v2 (formato do core)
 
