@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { accountsConfigError, databaseUrl, onVercel } from "@/lib/accounts/config";
 import { dataDir, newId } from "@/lib/accounts/paths";
@@ -9,6 +9,8 @@ type Result = ReturnType<typeof presentCorePayload>;
 export type Build = {
   pollId: string;
   coreId: string;
+  attempt?: number;
+  dryRun?: boolean;
   startedAt: number;
   transportFailure?: boolean;
   result?: Result;
@@ -16,7 +18,8 @@ export type Build = {
 
 let schema: { url: string; ready: Promise<void> } | undefined;
 
-/** A claim never expires into another paid POST. Only sanitized results are stored. */
+/** Compare the entire observed snapshot, including the attempt number, on retry and completion.
+ * A racing retry or a late response from a previous attempt must not overwrite the winner. */
 export async function avatarBuilds(ownerId: string) {
   const url = databaseUrl();
   if (!url) {
@@ -49,11 +52,14 @@ export async function avatarBuilds(ownerId: string) {
         WHERE owner_id = ${ownerId} AND (poll_id = ${id} OR avatar_id = ${id}) LIMIT 1`;
       return rows[0]?.build as Build | undefined;
     },
-    async finish(build: Build, result: Result) {
-      const avatarId = "requestId" in result.body ? result.body.requestId : null;
-      await db`UPDATE animind_avatar_builds
-        SET build = ${JSON.stringify({ ...build, result })}::jsonb, avatar_id = ${avatarId}
-        WHERE owner_id = ${ownerId} AND poll_id = ${build.pollId}`;
+    async replace(previous: Build, next: Build) {
+      const avatarId = next.result && "requestId" in next.result.body ? next.result.body.requestId : null;
+      const rows = await db`UPDATE animind_avatar_builds
+        SET build = ${JSON.stringify(next)}::jsonb, avatar_id = ${avatarId}
+        WHERE owner_id = ${ownerId} AND poll_id = ${previous.pollId}
+          AND avatar_id IS NULL AND build = ${JSON.stringify(previous)}::jsonb
+        RETURNING poll_id`;
+      return rows.length === 1;
     },
   };
 }
@@ -81,13 +87,28 @@ function localBuilds(ownerId: string) {
         throw error;
       }
     },
-    async finish(build: Build, result: Result) {
-      const data = JSON.stringify({ ...build, result });
-      const temp = file(newId("tmp"));
-      writeFileSync(temp, data);
-      renameSync(temp, file(build.pollId));
-      if ("requestId" in result.body && result.body.requestId !== build.pollId) {
-        writeFileSync(file(result.body.requestId), data);
+    async replace(previous: Build, next: Build) {
+      const dest = file(previous.pollId);
+      const lock = `${dest}.lock`;
+      try {
+        writeFileSync(lock, "", { flag: "wx" });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
+        throw error;
+      }
+      try {
+        if (previous.result && "requestId" in previous.result.body) return false;
+        if (readFileSync(dest, "utf8") !== JSON.stringify(previous)) return false;
+        const data = JSON.stringify(next);
+        const temp = file(newId("tmp"));
+        writeFileSync(temp, data);
+        renameSync(temp, dest);
+        if (next.result && "requestId" in next.result.body && next.result.body.requestId !== next.pollId) {
+          writeFileSync(file(next.result.body.requestId), data);
+        }
+        return true;
+      } finally {
+        unlinkSync(lock);
       }
     },
   };
