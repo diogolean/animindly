@@ -36,7 +36,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   if (!isUser(actor)) return actor;
   const stored = await characterFor(actor, id);
   if (!stored) return json({ error: "Personagem não encontrado", code: "character_missing" }, 404);
-  const character = presentLibraryCharacter(stored);
+  const character = await presentLibraryCharacter(stored);
   const demos = ownedDemos(character, await assetsFor(actor));
   const key = keyFromAssetUrl(character.puppetUrl);
   let bytes: Buffer | null = null;
@@ -54,7 +54,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       storedRig = null;
     }
   }
-  const rig = presentLibraryRig(stored, storedRig);
+  const rig = await presentLibraryRig(stored, storedRig);
   return json({ character: { ...character, ...(demos.length ? { demos } : {}) }, rig });
 }
 

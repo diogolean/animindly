@@ -13,7 +13,7 @@ export async function GET() {
   if (!isUser(actor)) return actor;
   try {
     await ensurePrivatePacks(actor);
-    const characters = (await charactersFor(actor)).map(presentLibraryCharacter);
+    const characters = await Promise.all((await charactersFor(actor)).map((character) => presentLibraryCharacter(character)));
     return json({ characters, viewer: actor });
   } catch (error) {
     if (error instanceof StoreConfigError) return json({ error: error.message, code: error.code }, error.status);
