@@ -190,41 +190,110 @@ for (const [index, [coreStatus, payload, code, status]] of failures.entries()) {
       assert.doesNotMatch(text, /Pedido não encontrado|private|test-admin-only|usr_owner|avatar_build:/i);
     }
     assert.deepEqual(await readAvatarAttempt(avatarReconnect(pollId)!.path, signal), { failure: code });
-    assert.deepEqual(await (await post(input)).json(), error);
+    assert.deepEqual(await (await get(pollId)).json(), error);
     assert.deepEqual(log.mock.calls.map((call) => call.arguments), [
       [JSON.stringify({ coreStatus, code, durationMs: 9400 })],
     ]);
   });
 }
 
-it("bounds an uncertain upstream result and never reopens a paid claim, even after timeout", async (t) => {
+function wireRequest(init: RequestInit) {
+  const headers = new Headers(init.headers);
+  return {
+    body: String(init.body),
+    "x-request-id": headers.get("x-request-id"),
+    "idempotency-key": headers.get("idempotency-key"),
+  };
+}
+
+it("lets only one parallel retry replace a failed build, preserving the live request and key", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const input = { ...body, prompt: "A speech by Lin about retries" };
+  const { pollId } = avatarSubmission(input.prompt, input.language);
+  const calls: ReturnType<typeof wireRequest>[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    if (url.endsWith("/health")) return Response.json({ dryRun: calls.length > 0 });
+    calls.push(wireRequest(init));
+    if (calls.length === 1) return Response.json({ detail: "avatar_build:rig:PrivateError" }, { status: 500 });
+    return Response.json({ ...puppet, id: "lin_retry" });
+  });
+  assert.equal((await (await post(input)).json()).code, "avatar_build_failed");
+  assert.equal((await (await get(pollId)).json()).code, "avatar_build_failed");
+  assert.equal(calls.length, 1);
+
+  const retries = await Promise.all([post(input), post(input)]);
+  assert.deepEqual(retries.map((res) => res.status).sort(), [200, 202]);
+  assert.equal((await (await get(pollId)).json()).requestId, "lin_retry");
+  assert.equal((await (await post(input)).json()).requestId, "lin_retry");
+  const expected = JSON.stringify({
+    prompt: input.prompt, name: "Lin", language: input.language, reuse: false, generate: true,
+  });
+  assert.deepEqual(calls, Array(2).fill({ body: expected, ...coreAvatarIdentity(expected) }));
+});
+
+it("retries a lost response only on explicit POST after expiry and a final core miss", async (t) => {
   const log = t.mock.method(console, "warn", () => {});
   const input = { ...body, prompt: "A speech by Grace" };
   const { pollId } = avatarSubmission(input.prompt, input.language);
   const calls: string[] = [];
+  const builds: ReturnType<typeof wireRequest>[] = [];
   let now = Date.now();
   t.mock.method(Date, "now", () => now);
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
     if (url.endsWith("/health")) return Response.json({});
     calls.push(`${init.method} ${url}`);
-    if (init.method === "POST") throw new TypeError("connection closed");
-    return Response.json({}, { status: 404 });
+    if (init.method === "GET") return Response.json({}, { status: 404 });
+    builds.push(wireRequest(init));
+    if (builds.length === 1) throw new TypeError("connection closed");
+    return Response.json({ ...puppet, id: "grace_retry" });
   });
-  const first = await post(input);
-  assert.equal(first.status, 502);
-  assert.equal((await first.json()).code, "core_unavailable");
+  assert.equal((await post(input)).status, 202);
+  now += 300_000;
   assert.equal((await get(pollId)).status, 202);
-  now += 360_000;
+  assert.equal((await post(input)).status, 202);
+  assert.equal(calls.length, 1);
+  now += 30_000;
   const timeout = await get(pollId);
-  assert.equal(timeout.status, 502);
-  assert.equal((await timeout.json()).code, "core_unavailable");
+  assert.equal(timeout.status, 504);
+  assert.equal((await timeout.json()).code, "avatar_result_unknown");
+  assert.equal(builds.length, 1);
   assert.deepEqual(log.mock.calls.map((call) => call.arguments), [
     [JSON.stringify({ coreStatus: null, code: "core_unavailable", durationMs: 0 })],
   ]);
-  assert.equal((await post(input)).status, 202);
+  assert.equal((await (await post(input)).json()).requestId, "grace_retry");
+  assert.equal((await (await get(pollId)).json()).requestId, "grace_retry");
+  assert.deepEqual(builds[0], builds[1]);
   assert.deepEqual(calls, [
     "POST https://core.invalid/v1/avatars",
     `GET https://core.invalid/v1/avatars/${pollId}`,
     `GET https://core.invalid/v1/avatars/${pollId}`,
+    "POST https://core.invalid/v1/avatars",
   ]);
+});
+
+it("does not replace a timed-out claim on an unavailable lookup or a recovered success", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const input = { ...body, prompt: "A speech by Toni" };
+  const { pollId } = avatarSubmission(input.prompt, input.language);
+  let now = Date.now();
+  let reads = 0;
+  let builds = 0;
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    if (url.endsWith("/health")) return Response.json({});
+    if (init.method === "POST") {
+      builds++;
+      throw new TypeError("connection closed");
+    }
+    if (++reads === 1) return Response.json({ code: "unavailable" }, { status: 503 });
+    return Response.json({ ...puppet, id: "toni_recovered" });
+  });
+  assert.equal((await post(input)).status, 202);
+  now += 360_000;
+  assert.equal((await post(input)).status, 503);
+  assert.equal((await (await post(input)).json()).requestId, "toni_recovered");
+  assert.equal((await (await get(pollId)).json()).requestId, "toni_recovered");
+  assert.equal((await (await post(input)).json()).requestId, "toni_recovered");
+  assert.equal(reads, 2);
+  assert.equal(builds, 1);
 });
