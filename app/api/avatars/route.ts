@@ -43,12 +43,12 @@ function pending(build: Build) {
   return json({ requestId: build.pollId, code: "avatar_pending" }, 202);
 }
 
-/** Log only the original HTTP status and our allowlisted code, once per failed core call. */
+/** Structured build reasons are already logged by the shared avatar/character proxy. */
 async function avatarResponse(response: Response, ownerId: string, startedAt: number, method: "GET" | "POST") {
   const payload = await response.json().catch(() => null);
   const transportFailure = !response.ok && payload?.transportFailure === true;
   const result = presentCorePayload(response.status, payload, ownerId, method);
-  if ("error" in result.body && result.body.code) {
+  if ("error" in result.body && result.body.code && !result.body.reason) {
     console.warn(JSON.stringify({
       coreStatus: transportFailure ? null : response.status,
       code: result.body.code,
@@ -76,6 +76,11 @@ export async function GET(req: Request) {
     const store = await avatarBuilds(actor.id);
     const build = await store.find(requestId);
     if (!build) return json(avatarMissBody(), 404);
+    // An owner may have lost their generation privileges since the build.
+    if (actor.role !== "admin" && actor.role !== "super_admin" && build.result && "reason" in build.result.body) {
+      const { code, error } = build.result.body;
+      return json({ code, error }, build.result.status);
+    }
     return (await inspectBuild(actor.id, store, build)).response;
   }
   const found = fileAvatarStore().find(actor.id, requestId);

@@ -18,7 +18,7 @@ delete process.env.POSTGRES_URL;
 delete process.env.VERCEL;
 Object.assign(process.env, {
   ANIMINDLY_DATA_DIR: dir, ANIMINDLY_GENERATION: "1", ANIMINDLY_CORE_MOCK: "0",
-  ANIMINDLY_CORE_URL: "https://core.invalid", ANIMINDLY_ADMIN_TOKEN: "test-admin-only",
+  ANIMINDLY_CORE_URL: "https://core.invalid", ANIMINDLY_ADMIN_TOKEN: "test-admin-only", ANIMINDLY_CORE_KEY: "test_core_key",
 });
 const owner = { id: "usr_owner", role: "admin" };
 let actor = owner;
@@ -36,6 +36,7 @@ stub("../lib/spend/policy", {
   quoteCall: () => ({ minor: 1 }),
 });
 const { GET, POST, maxDuration } = load("../app/api/avatars/route") as typeof import("../app/api/avatars/route");
+const { proxyJson } = load("../lib/core") as typeof import("../lib/core");
 const signal = new AbortController().signal;
 const storage = {
   value: "",
@@ -131,7 +132,7 @@ it("reconnects during a dropped POST, isolates owners and delivers the saved pup
   assert.equal(log.mock.callCount(), 0);
 });
 
-const failures: [number, unknown, string, number][] = [
+const failures: [number, unknown, string, number, string?][] = [
   [403, { detail: "admin" }, "admin", 503],
   [403, { detail: "login" }, "login", 403],
   [400, { detail: "user" }, "user", 400],
@@ -158,8 +159,9 @@ const failures: [number, unknown, string, number][] = [
   [500, { code: "core_error" }, "core_error", 502],
   [502, { code: "core_unavailable" }, "core_unavailable", 502],
   [504, { code: "core_timed_out" }, "core_timed_out", 504],
-  [500, { detail: "avatar_build:rig:PrivateError" }, "avatar_build_failed", 502],
-  [502, { detail: "avatar_build:image:PrivateError" }, "avatar_build_failed", 502],
+  [500, { detail: "avatar_build:rig:ValueError" }, "avatar_build_failed", 502, "avatar_build:rig:ValueError"],
+  [502, { detail: "avatar_build:image:Timeout:limit_1.2" }, "avatar_build_failed", 502, "avatar_build:image:Timeout:limit_1.2"],
+  [502, { detail: "avatar_build:image:Timeout:/private/file" }, "avatar_build_failed", 502],
   [500, { code: "constructor" }, "core_error", 502],
   [502, { detail: "private unexpected failure" }, "core_error", 502],
   [404, { detail: "unexpected failure" }, "core_error", 502],
@@ -168,7 +170,7 @@ const failures: [number, unknown, string, number][] = [
   [200, "not JSON", "avatar_unreadable", 502],
 ];
 
-for (const [index, [coreStatus, payload, code, status]] of failures.entries()) {
+for (const [index, [coreStatus, payload, code, status, reason]] of failures.entries()) {
   it(`delivers ${code} (${coreStatus} → ${status}, case ${index}) with one safe log`, async (t) => {
     const input = { ...body, prompt: `A speech by Lin about private topic ${index}` };
     const { pollId } = avatarSubmission(input.prompt, input.language);
@@ -187,7 +189,8 @@ for (const [index, [coreStatus, payload, code, status]] of failures.entries()) {
     const first = await post(input);
     assert.equal(first.status, status);
     const message = { code: avatarMessageCode(code) };
-    const error = { code, error: apiErrorMessage("pt-BR", message) };
+    const diagnostic = reason ? { reason } : {};
+    const error = { code, error: apiErrorMessage("pt-BR", message), ...diagnostic };
     assert.deepEqual(await first.json(), error);
     for (const locale of ["en", "pt-BR"] as const) {
       const text = apiErrorMessage(locale, message);
@@ -196,11 +199,51 @@ for (const [index, [coreStatus, payload, code, status]] of failures.entries()) {
     }
     assert.deepEqual(await readAvatarAttempt(avatarReconnect(pollId)!.path, signal), { failure: code });
     assert.deepEqual(await (await get(pollId)).json(), error);
+    if (reason) {
+      actor = { ...owner, role: "user" };
+      assert.deepEqual(await (await get(pollId)).json(), { code, error: error.error });
+    }
     assert.deepEqual(log.mock.calls.map((call) => call.arguments), [
-      [JSON.stringify({ coreStatus, code, durationMs: 9400 })],
+      [JSON.stringify({ coreStatus, code, durationMs: 9400, ...diagnostic })],
     ]);
   });
 }
+
+it("returns and logs only complete build reasons on the two generation paths", async (t) => {
+  const log = t.mock.method(console, "warn", () => {});
+  let detail: unknown;
+  t.mock.method(globalThis, "fetch", async () => Response.json({
+    detail, reason: "avatar_build:fake:Injected", error: "private prompt test-admin-only",
+  }, { status: 500 }));
+  const request = (path: string) => proxyJson(path, { method: "POST" }).then((r) => r.json());
+  const valid = ["avatar_build:cut_out:ValueError", `avatar_build:${"a".repeat(48)}:Image_Error:${"A_8.".repeat(12)}`];
+  for (const path of ["/avatars", "/characters"]) {
+    for (const reason of valid) {
+      detail = reason;
+      assert.deepEqual(await request(path), { code: "avatar_build_failed", reason });
+      const line = JSON.parse(log.mock.calls.at(-1)!.arguments[0]);
+      assert.deepEqual(line, { coreStatus: 500, code: "avatar_build_failed", durationMs: line.durationMs, reason });
+      assert.equal(typeof line.durationMs, "number");
+    }
+    for (detail of [
+      "avatar_build:cut:Error:private text", "avatar_build:cut:Error:/tmp/file",
+      "avatar_build:cut:Error:extra:field", "avatar_build:cut:Error:\n", "avatar_build:cut:Error\n",
+      "avatar_build:cut:Error:", "avatar_build::Error", "avatar_build:cut2:Error",
+      "avatar_build:cut:Error2", "avatar_build:cut:Error:test_core_key",
+      `avatar_build:${"a".repeat(49)}:Error`, `avatar_build:cut:${"b".repeat(49)}`,
+      `avatar_build:cut:Error:${"c".repeat(49)}`, { code: valid[0] },
+    ]) {
+      const result = await request(path);
+      assert.equal("reason" in result, false);
+      assert.doesNotMatch(JSON.stringify(result), /avatar_build:|test-admin-only|test_core_key|private/);
+    }
+  }
+  detail = valid[0];
+  for (const path of ["/avatars/plan", "/avatars/other", "/characters/other", "/render"]) {
+    assert.equal("reason" in await request(path), false);
+  }
+  assert.equal(log.mock.callCount(), 4);
+});
 
 function wireRequest(init: RequestInit) {
   const headers = new Headers(init.headers);

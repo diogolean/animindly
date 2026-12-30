@@ -488,7 +488,13 @@ export function mapPuppetAvatar(payload: unknown, ownerId: string): AvatarAttemp
   };
 }
 
-// Fixed public codes. Never use upstream text as a message, log value or translation key.
+// Only a fully structured build diagnostic is eligible for the separate reason field.
+export function avatarBuildReason(value: unknown): string | undefined {
+  return typeof value === "string" && /^avatar_build:[A-Za-z_]{1,48}:[A-Za-z_]{1,48}(:[A-Za-z0-9_.]{1,48})?$/.test(value)
+    ? value : undefined;
+}
+
+// Fixed public codes. Never use upstream text as a message or translation key.
 const AVATAR_FAILURE_STATUS = {
   admin: 503, login: 403, user: 400, dry_run_disabled: 403,
   disabled: 403, approval: 403, credential: 503, price_unavailable: 503,
@@ -519,15 +525,20 @@ export function avatarMessageCode(code: string) {
   return code === "request_budget" ? "avatar_request_budget" : code;
 }
 
-function avatarFailure(code: AvatarFailure) {
+function avatarFailure(code: AvatarFailure, reason?: string) {
   const error = apiErrorMessage("pt-BR", { code: avatarMessageCode(code) });
-  return { status: AVATAR_FAILURE_STATUS[code], body: { code, error } };
+  return { status: AVATAR_FAILURE_STATUS[code], body: { code, error, ...(reason ? { reason } : {}) } };
 }
 
-/** Only a lookup miss is a 404. Never copy build diagnostics into the response. */
-export function presentCorePayload(status: number, payload: unknown, ownerId: string, method: "GET" | "POST" = "GET"): { status: number; body: AvatarAttempt | { error: string; code?: string } } {
+/** Only a lookup miss is a 404. The reason is never part of the visible message. */
+export function presentCorePayload(status: number, payload: unknown, ownerId: string, method: "GET" | "POST" = "GET"): { status: number; body: AvatarAttempt | { error: string; code?: string; reason?: string } } {
   if (method === "GET" && status === 404) return { status: 404, body: avatarMissBody() };
-  if (status !== 200) return avatarFailure(avatarFailureCode(payload));
+  if (status !== 200) {
+    const code = avatarFailureCode(payload);
+    const reason = method === "POST" && code === "avatar_build_failed" && payload && typeof payload === "object" && "reason" in payload
+      ? avatarBuildReason(payload.reason) : undefined;
+    return avatarFailure(code, reason);
+  }
   const puppet = mapPuppetAvatar(payload, ownerId);
   if (puppet) return { status: 200, body: puppet };
   if (coreNeedsChoice(payload)) return avatarFailure("avatar_incomplete");

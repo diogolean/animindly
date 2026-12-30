@@ -1,6 +1,6 @@
 import "server-only";
 import { opaqueUserId } from "./accounts/opaque-user";
-import { avatarFailureCode } from "./avatar-core";
+import { avatarBuildReason, avatarFailureCode } from "./avatar-core";
 import { productEnv } from "./product-env";
 import { spendFrame } from "./spend/context";
 
@@ -117,15 +117,24 @@ function failureCode(body: Record<string, unknown>, fallback: string) {
 /** Proxy one JSON call to the core, rewriting file URLs. Network errors become 502. */
 export async function proxyJson(path: string, init?: RequestInit): Promise<Response> {
   const avatar = path === "/avatars" || (path.startsWith("/avatars/") && path !== "/avatars/plan");
+  const startedAt = Date.now();
   try {
     const r = await coreFetch(path, init);
+    const secrets = [coreKey(), productEnv("ADMIN_TOKEN")];
     if (!r.ok) {
       const error = await r.json().catch(() => null);
+      if (path === "/avatars" || path === "/characters") {
+        const reason = avatarBuildReason(error?.detail);
+        if (reason && !secrets.some((secret) => secret && reason.includes(secret))) {
+          const code = "avatar_build_failed";
+          console.warn(JSON.stringify({ coreStatus: r.status, code, durationMs: Date.now() - startedAt, reason }));
+          return json({ code, reason }, r.status);
+        }
+      }
       if (avatar) return json({ code: avatarFailureCode(error) }, r.status);
       const fallback = r.status === 402 ? "budget" : r.status === 401 ? "credential" : "core_error";
       return json({ error: `Erro do núcleo ${r.status}`, code: failureCode(error ?? {}, fallback) }, r.status);
     }
-    const secrets = [coreKey(), productEnv("ADMIN_TOKEN")];
     // Provider exception messages and diagnostics can contain private request data.
     const data = JSON.parse(await r.text(), (field, value) => {
       if (/^(authorization|api_?key|token|generatorNote|x-animind-admin)$/i.test(field)) return undefined;
