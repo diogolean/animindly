@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { Ellipsis, Loader2, Sparkles, X } from "lucide-react";
@@ -40,7 +40,10 @@ import { useI18n } from "@/components/locale";
 import { apiErrorMessage, fill } from "@/lib/i18n";
 import { artStyleLabel, scenarioDisplay, scenarioPresetId, translate, type Locale, type MessageKey } from "@/lib/i18n";
 import { fixturePersona, personaFold, sheetForScreen, type ScreenSheet } from "@/lib/persona-sheet";
+import { portraitById } from "@/lib/catalog";
 import { AvatarRequest } from "@/components/avatar-request";
+import { CatalogCast } from "@/components/catalog-cast";
+import { FixtureDebate } from "@/components/fixture-debate";
 import { CharacterListEditor } from "@/components/flow/character-list-editor";
 import { CharacterVoicesEditor } from "@/components/flow/character-voices-editor";
 import { ChoiceCard } from "@/components/flow/choice-card";
@@ -95,17 +98,65 @@ function Label({ children }: { children: React.ReactNode }) {
 export function CreationStudio() {
   const searchParams = useSearchParams();
   const libraryId = searchParams.get("library");
-  const libraryIntent = searchParams.get("intent") === "debate" ? "debate" : libraryId ? "video" : null;
-  return <Studio key={`${libraryId}:${libraryIntent}`} libraryId={libraryId} libraryIntent={libraryIntent} />;
+  const projectId = searchParams.get("project");
+  const cast = searchParams.get("cast");
+  const libraryIntent = searchParams.get("intent") === "debate" ? "debate" : searchParams.get("intent") === "monologue" ? "monologue" : libraryId ? "video" : null;
+  return <Studio key={`${libraryId}:${projectId}:${cast}:${libraryIntent}`} libraryId={libraryId} libraryIntent={libraryIntent} projectId={projectId} castParam={cast} />;
 }
 
-function Studio({ libraryId, libraryIntent }: { libraryId: string | null; libraryIntent: "video" | "debate" | null }) {
+function castPrompt(ids: string[], intent: "monologue" | "debate", locale: Locale): string {
+  const names = ids.flatMap((id) => {
+    const portrait = portraitById(id);
+    return portrait ? [portrait.name] : [];
+  });
+  if (intent === "debate" && names.length >= 2) {
+    return locale === "pt-BR"
+      ? `Debate: ${names[0]} e ${names[1]} discutem uma questão científica`
+      : `Debate: ${names[0]} and ${names[1]} discuss a scientific question`;
+  }
+  const name = names[0] ?? "";
+  return locale === "pt-BR" ? `Monólogo de ${name} sobre uma questão de sua vida` : `Monologue: ${name} talks about a question from their life`;
+}
+
+function Studio({
+  libraryId,
+  libraryIntent,
+  projectId,
+  castParam,
+}: {
+  libraryId: string | null;
+  libraryIntent: "video" | "debate" | "monologue" | null;
+  projectId: string | null;
+  castParam: string | null;
+}) {
+  const { locale, t } = useI18n();
   const libraryRigRef = useRef<Character | null>(null);
-  const [draft] = useState(() => libraryId ? null : loadDraft());
+  const storedPrompt = useSyncExternalStore(
+    () => () => undefined,
+    () => (libraryId || projectId || castParam ? "" : loadDraft()?.prompt ?? ""),
+    () => "",
+  );
+  const storedFormat = useSyncExternalStore(
+    () => () => undefined,
+    () => (libraryId || projectId || castParam ? "16:9" : loadDraft()?.format ?? "16:9"),
+    () => "16:9" as const,
+  );
+  const castIds = (castParam ?? "").split(",").map((id) => id.trim()).filter((id) => portraitById(id)).slice(0, 3);
+  const castFill = !libraryId && !projectId && castIds.length
+    ? castPrompt(castIds, libraryIntent === "debate" || castIds.length > 1 ? "debate" : "monologue", locale)
+    : "";
   const [libraryCharacter, setLibraryCharacter] = useState<LibraryCharacter | null>(null);
-  const [prompt, setPrompt] = useState(draft?.prompt ?? "");
+  const [promptEdit, setPromptEdit] = useState<string | null>(castFill || null);
+  const prompt = promptEdit ?? storedPrompt;
   const [automatic, setAutomatic] = useState(true);
-  const [plan, setPlan] = useState<CreationPlan | null>(() => draft?.prompt.trim() ? inferCreationPlan(draft.prompt) : null);
+  const [planEdit, setPlanEdit] = useState<CreationPlan | null | undefined>(castFill.trim() ? inferCreationPlan(castFill) : undefined);
+  const plan = planEdit !== undefined ? planEdit : (storedPrompt.trim() ? inferCreationPlan(storedPrompt) : null);
+  function setPrompt(value: string) {
+    setPromptEdit(value);
+  }
+  function setPlan(value: CreationPlan | null) {
+    setPlanEdit(value);
+  }
   const [personaSheets, setPersonaSheets] = useState<{ key: string; sheets: ScreenSheet[]; missing: string[] }>({ key: "", sheets: [], missing: [] });
   const [planning, setPlanning] = useState(false);
   const [editing, setEditing] = useState<PlanField | null>(null);
@@ -126,12 +177,15 @@ function Studio({ libraryId, libraryIntent }: { libraryId: string | null; librar
   const [manualScenarioPrompt, setManualScenarioPrompt] = useState("");
   const [manualDuration, setManualDuration] = useState<30 | 60 | 90>(60);
   const [manualLanguage, setManualLanguage] = useState<LanguageCode>("en-US");
-  const [format, setFormat] = useState<VideoFormat>(draft?.format ?? "16:9");
+  const [formatEdit, setFormatEdit] = useState<VideoFormat | null>(null);
+  const format = formatEdit ?? storedFormat;
+  function setFormat(value: VideoFormat) {
+    setFormatEdit(value);
+  }
   const [viewer, setViewer] = useState<PublicUser | null>(null);
   const [loginOpen, setLoginOpen] = useState(false);
   const [loginReason, setLoginReason] = useState<"create" | "avatar">("create");
   const [awaitingSignIn, setAwaitingSignIn] = useState(false);
-  const { locale, t } = useI18n();
 
   const [rendering, setRendering] = useState(false);
   const generation = useRef<AbortController | null>(null);
@@ -146,6 +200,8 @@ function Studio({ libraryId, libraryIntent }: { libraryId: string | null; librar
   const outputRef = useRef<HTMLElement>(null);
   const currentLanguage = automatic ? plan?.language ?? "en-US" : manualLanguage;
   const [voiceCatalog, setVoiceCatalog] = useState<VoiceCatalog>(fallbackVoiceCatalog("en-US"));
+  const [picked, setPicked] = useState<string[]>(castIds);
+  const [projectName, setProjectName] = useState<string | null>(null);
 
   useEffect(() => {
     fetch("/api/auth/me", { cache: "no-store" })
@@ -240,11 +296,6 @@ function Studio({ libraryId, libraryIntent }: { libraryId: string | null; librar
     };
   }, [libraryId, libraryIntent, locale, t]);
 
-  useEffect(() => {
-    const target = rendering ? streamRef.current : result ? outputRef.current : null;
-    target?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [rendering, result]);
-
   const requestPlan = (value: string, language: LanguageCode | null = null) => {
     if (timer.current) clearTimeout(timer.current);
     const ticket = ++planTicket.current;
@@ -272,6 +323,46 @@ function Studio({ libraryId, libraryIntent }: { libraryId: string | null; librar
         });
     }, 220);
   };
+
+  useEffect(() => {
+    if (!projectId) return;
+    let cancelled = false;
+    fetch(`/api/projects/${encodeURIComponent(projectId)}`, { cache: "no-store" })
+      .then(async (response) => {
+        const data = (await response.json().catch(() => ({}))) as { project?: { name: string; members?: { id: string; name: string; kind: string }[] } };
+        if (!response.ok || !data.project) throw Object.assign(new Error(""), { code: (data as { code?: string }).code ?? "project_missing" });
+        return data.project;
+      })
+      .then((project) => {
+        if (cancelled) return;
+        const members = project.members ?? [];
+        const speaker = members.find((member) => member.id === (castParam ?? "").split(",")[0]) ?? members[0];
+        const names = (libraryIntent === "monologue" ? [speaker?.name] : members.map((member) => member.name)).filter((name): name is string => Boolean(name));
+        const catalogIds = members.filter((member) => member.kind === "catalog").map((member) => member.id);
+        const intent = libraryIntent === "monologue" || names.length < 2 ? "monologue" : "debate";
+        const next = intent === "debate"
+          ? (locale === "pt-BR" ? `Debate: ${names[0]} e ${names[1]} discutem uma questão científica` : `Debate: ${names[0]} and ${names[1]} discuss a scientific question`)
+          : (locale === "pt-BR" ? `Monólogo de ${names[0]} sobre uma questão de sua vida` : `Monologue: ${names[0]} talks about a question from their life`);
+        setProjectName(project.name);
+        setPicked(catalogIds);
+        setPrompt(next);
+        saveDraft(next, format);
+        requestPlan(next);
+      })
+      .catch((error) => {
+        if (!cancelled) toast.error(apiErrorMessage(locale, error));
+      });
+    return () => {
+      cancelled = true;
+    };
+    // requestPlan is recreated each render; the project query is the source of this fill.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId, libraryIntent, locale, castParam]);
+
+  useEffect(() => {
+    const target = rendering ? streamRef.current : result ? outputRef.current : null;
+    target?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [rendering, result]);
 
   const applyPlanToManual = (source: CreationPlan) => {
     setManualLanguage(source.language);
@@ -331,7 +422,7 @@ function Studio({ libraryId, libraryIntent }: { libraryId: string | null; librar
     activePlan.characters.length > 0 &&
     activePlan.characters.every((character) => character.name.trim() && character.prompt.trim());
 
-  const updatePlan = (patch: Partial<CreationPlan>) => setPlan((current) => current ? { ...current, ...patch } : current);
+  const updatePlan = (patch: Partial<CreationPlan>) => setPlan(plan ? { ...plan, ...patch } : plan);
 
   async function generate() {
     if (!activePlan || !valid || generation.current) return;
@@ -407,6 +498,12 @@ function Studio({ libraryId, libraryIntent }: { libraryId: string | null; librar
             {libraryCharacter.views.front && libraryCharacter.views.three_quarter_left && libraryCharacter.views.three_quarter_right
               ? ` ${t("cameraViews")}`
               : ""}
+          </p>
+        ) : null}
+        {projectName ? (
+          <p data-testid="project-character" className="mb-4 text-sm text-muted-foreground">
+            {t("using")} <span className="text-foreground">{projectName}</span> {t("fromProject")}
+            {libraryIntent === "monologue" ? ` ${t("inThisVideo")}` : ` ${t("inThisDebate")}`}
           </p>
         ) : null}
         <fieldset disabled={rendering} className="min-w-0 rounded-[2rem] border border-white/10 bg-white/[0.025] p-3 shadow-2xl shadow-black/20 sm:p-4">
@@ -493,6 +590,41 @@ function Studio({ libraryId, libraryIntent }: { libraryId: string | null; librar
             </div>
           </div>
         </fieldset>
+        <CatalogCast
+          selected={picked}
+          onToggle={(id) => setPicked((current) => current.includes(id) ? current.filter((item) => item !== id) : current.length >= 3 ? current : [...current, id])}
+        />
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button
+            type="button"
+            data-testid="catalog-monologue"
+            disabled={picked.length < 1 || rendering}
+            onClick={() => {
+              const next = castPrompt(picked.slice(0, 1), "monologue", locale);
+              setPrompt(next);
+              saveDraft(next, format);
+              requestPlan(next);
+            }}
+            className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-4 text-sm disabled:opacity-40"
+          >
+            {t("useMonologue")}
+          </button>
+          <button
+            type="button"
+            data-testid="catalog-debate"
+            disabled={picked.length < 2 || rendering}
+            onClick={() => {
+              const next = castPrompt(picked.slice(0, 2), "debate", locale);
+              setPrompt(next);
+              saveDraft(next, format);
+              requestPlan(next);
+            }}
+            className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-4 text-sm disabled:opacity-40"
+          >
+            {t("useDebate")}
+          </button>
+        </div>
+        {picked.length === 1 ? <p className="mt-2 text-xs text-muted-foreground">{t("pickTwoDebate")}</p> : null}
         {automatic && (planning || plan) ? (
           <p data-testid="episode-cast" className="mt-4 text-sm font-medium" role="status">
             {planning || !plan ? t("understanding") : `${t(MODE_COPY[plan.mode].label)} · ${plan.characters.map(({ name }) => name).join(" + ")} · ${plan.duration}s`}
@@ -563,6 +695,24 @@ function Studio({ libraryId, libraryIntent }: { libraryId: string | null; librar
                 <p className="mt-2 text-sm text-muted-foreground">{fill(t("noSavedQuotes"), { name })}</p>
               </article>
             ))}
+          </div>
+        ) : null}
+        {shownSheets[0] && shownSheets[1] ? (
+          <div className="mt-4" data-testid="catalog-debate-flow">
+            <FixtureDebate
+              names={[shownSheets[0].name, shownSheets[1].name]}
+              theme={(plan?.topic || prompt).slice(0, 200) || "debate"}
+              language={plan?.language ?? "en-US"}
+              localLines={shownSheets.slice(0, 2).flatMap((sheet, speaker) => sheet.quotes.slice(0, 2).map((quote) => ({
+                speaker,
+                name: sheet.name,
+                kind: "quote" as const,
+                text: quote.text,
+                source: quote.source,
+                url: quote.url,
+                verification: "verified" as const,
+              })))}
+            />
           </div>
         ) : null}
         {loginOpen ? (
