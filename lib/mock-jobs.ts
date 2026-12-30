@@ -19,7 +19,7 @@ export interface MockJobRecord {
 let schema: { url: string; ready: Promise<void> } | null = null;
 const chains = new Map<string, Promise<unknown>>();
 
-function usePostgres(): boolean {
+function usesPostgres(): boolean {
   return Boolean(databaseUrl());
 }
 
@@ -74,7 +74,7 @@ export async function saveMockJob(record: MockJobRecord): Promise<void> {
   const owner = opaqueUserId(record.userId);
   if (!owner || !ID.test(record.id)) throw new Error("mock job refused");
   const stored = { ...record, userId: owner };
-  if (usePostgres()) {
+  if (usesPostgres()) {
     const db = await ready();
     await db`INSERT INTO animind_mock_jobs (id, user_id, created_ms, request)
       VALUES (${stored.id}, ${stored.userId}, ${stored.createdAt}, ${JSON.stringify(stored.request)}::jsonb)`;
@@ -91,7 +91,7 @@ export async function saveMockJob(record: MockJobRecord): Promise<void> {
 
 export async function loadMockJob(id: string): Promise<MockJobRecord | null> {
   if (!ID.test(id)) return null;
-  if (usePostgres()) {
+  if (usesPostgres()) {
     const db = await ready();
     const rows = await db`SELECT user_id, created_ms, request FROM animind_mock_jobs WHERE id = ${id} LIMIT 1`;
     const row = rows[0];

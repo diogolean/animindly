@@ -51,16 +51,18 @@ export function AvatarStage({
   const onCapabilityRef = useRef(onCapability);
   const onSceneryRef = useRef(onScenery);
   const onPlateRef = useRef(onPlate);
-  onCapabilityRef.current = onCapability;
-  onSceneryRef.current = onScenery;
-  onPlateRef.current = onPlate;
+  useEffect(() => {
+    onCapabilityRef.current = onCapability;
+    onSceneryRef.current = onScenery;
+    onPlateRef.current = onPlate;
+  }, [onCapability, onScenery, onPlate]);
   useEffect(() => {
     let cancel = false;
     let fade = 0;
-    setFailed(false);
     void paint(view, emotion, lids, gaze, framing, scenery, sceneryId, viseme)
       .then((result) => {
         if (cancel) return;
+        setFailed(false);
         setFrame(result.frame);
         setPlateKind(result.plate.kind);
         onCapabilityRef.current?.(result.capability, result.reason);
@@ -109,7 +111,6 @@ export function AvatarStage({
       cancelAnimationFrame(fade);
     };
   }, [view, emotion, lids, gaze, framing, scenery, sceneryId, viseme]);
-  if (failed) return null;
   return (
     <canvas
       ref={canvasRef}
@@ -119,7 +120,7 @@ export function AvatarStage({
       data-template={framing === "close" ? "face" : "body"}
       data-plate={plateKind}
       className="mx-auto block w-full bg-black motion-reduce:transition-none"
-      style={{ aspectRatio: `${frame.w} / ${frame.h}` }}
+      style={{ aspectRatio: `${frame.w} / ${frame.h}`, visibility: failed ? "hidden" : "visible" }}
     />
   );
 }

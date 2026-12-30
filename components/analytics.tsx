@@ -27,12 +27,12 @@ export function Analytics() {
   const lastPath = useRef("");
 
   useEffect(() => {
-    const stored = window.localStorage.getItem(CONSENT);
-    if (stored === "granted" || stored === "denied") setConsent(stored);
     fetch("/api/analytics/config", { cache: "no-store" })
       .then((response) => response.json())
       .then((body: { enabled?: boolean; measurementId?: string }) => {
         if (body.enabled && body.measurementId && /^G-[A-Z0-9]+$/.test(body.measurementId)) {
+          const stored = window.localStorage.getItem(CONSENT);
+          if (stored === "granted" || stored === "denied") setConsent(stored);
           setEnabled(true);
           setMeasurementId(body.measurementId);
         }

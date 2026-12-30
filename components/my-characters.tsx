@@ -98,13 +98,8 @@ export function MyCharacters() {
     }
   }
 
-  const [sceneryOn, setSceneryOn] = useState(false);
-  const [sceneryId, setSceneryId] = useState<string | null>(null);
-
-  useEffect(() => {
-    setSceneryOn(sceneryPreference(window.sessionStorage).read());
-    setSceneryId(sceneryChoice(window.sessionStorage).read());
-  }, []);
+  const [sceneryOn, setSceneryOn] = useState(() => sceneryPreference(typeof window === "undefined" ? null : window.sessionStorage).read());
+  const [sceneryId, setSceneryId] = useState(() => sceneryChoice(typeof window === "undefined" ? null : window.sessionStorage).read());
   const plates = pairPlates(characters ?? []);
   const pair = sharedBackground(plates, sceneryId, sceneryOn);
   const pairNote: MessageKey = pair.reason === "needs-original" ? "sharedPairOriginal" : pair.mode === "on" ? "sharedPairOn" : pair.reason === "ready" ? "sharedPairHeld" : "sharedPairOff";
