@@ -1,4 +1,4 @@
-import type { AvatarAnchorReport, AvatarAttempt, AvatarEventRecord, AvatarJobState, AvatarOutcome, AvatarProgressStage, AvatarReview, AvatarSceneryReport, CharacterView, CoreUsageView, Layer, Viseme } from "./contract";
+import type { AvatarAnchorReport, AvatarAttempt, AvatarEventRecord, AvatarJobState, AvatarOutcome, AvatarProgressStage, AvatarReview, AvatarSceneryReport, CharacterView, CoreUsageView, LanguageCode, Layer, Viseme } from "./contract";
 import { VISEMES } from "./contract";
 import { AVATAR_PROGRESS_STAGES } from "./contract";
 import { inferAvatarPlan } from "./avatar-plan";
@@ -81,7 +81,7 @@ export function avatarGenerateBody(input: {
 }
 
 /** Both ends can derive the poll handle before the server checks dry-run mode. */
-export function avatarSubmission(prompt: string, language?: Parameters<typeof inferAvatarPlan>[1]) {
+export function avatarSubmission(prompt: string, language?: LanguageCode) {
   const plan = inferAvatarPlan(prompt, language);
   const names = plan.participants.filter((item) => plan.selectedIds.includes(item.id)).map((item) => item.name);
   const input = {
@@ -91,6 +91,41 @@ export function avatarSubmission(prompt: string, language?: Parameters<typeof in
   };
   const pollId = coreAvatarIdentity(JSON.stringify(avatarGenerateBody({ ...input, dryRun: false })))["x-request-id"];
   return { input, pollId };
+}
+
+/** A missing claim can race the POST; a lost response is not proof that generation failed. */
+type AvatarReply = AvatarAttempt | { pending: true; missing?: boolean } | { failure: string };
+
+async function avatarReply(path: string, init: RequestInit): Promise<AvatarReply> {
+  try {
+    const response = await fetch(path, init);
+    if (response.status === 404) return { pending: true, missing: true };
+    const data = await response.json();
+    if (response.status === 202 && data?.code === "avatar_pending") return { pending: true };
+    if (Array.isArray(data?.jobs)) return data as AvatarAttempt;
+    if (typeof data?.code === "string" && (response.status < 500 || ["avatar_build_failed", "avatar_result_unknown", "unavailable"].includes(data.code))) {
+      return { failure: data.code };
+    }
+  } catch {
+    // Reconnect by GET even if the POST response never reached this tab.
+  }
+  return { pending: true };
+}
+
+export function readAvatarAttempt(path: string, signal: AbortSignal) {
+  return avatarReply(path, { method: "GET", signal, cache: "no-store" });
+}
+
+export function submitCoreAvatar(
+  storage: Pick<Storage, "setItem">,
+  body: { prompt: string; language: LanguageCode; addedNames: string[]; selectedIds: string[] },
+  signal: AbortSignal,
+) {
+  rememberAvatarPoll(storage, avatarSubmission(body.prompt, body.language).pollId);
+  return avatarReply("/api/avatars", {
+    method: "POST", signal, headers: { "content-type": "application/json", prefer: "respond-async" },
+    body: JSON.stringify(body),
+  });
 }
 
 export function promptForCore(prompt: string, names: string[]): string {

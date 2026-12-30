@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Check } from "lucide-react";
 import type { AvatarAttempt, AvatarIntent, AvatarPlan, AvatarProgressStage, CharacterView, CoreUsageView } from "@/lib/contract";
 import { addAvatarParticipant, avatarIssues, inferAvatarPlan, pinAvatarParticipant, toggleAvatarParticipant, type AvatarIssue } from "@/lib/avatar-plan";
-import { avatarReconnect, rememberedAvatarPoll, rememberAvatarPoll } from "@/lib/avatar-core";
+import { AVATAR_POLL_KEY, avatarReconnect, readAvatarAttempt, rememberedAvatarPoll, rememberAvatarPoll, submitCoreAvatar } from "@/lib/avatar-core";
 import { avatarJobFeedback, avatarRunning, emptyAvatarProgress, foldAvatarEvents, type AvatarProgressView } from "@/lib/avatar-progress";
-import { readAvatarAttempt, requestAvatarBatch } from "@/lib/api";
+import { requestAvatarBatch } from "@/lib/api";
 import { AvatarStage } from "@/components/avatar-stage";
 import { FixtureDebate } from "@/components/fixture-debate";
 import { useI18n } from "@/components/locale";
@@ -60,6 +60,8 @@ export function AvatarRequest({
   const [picked, setPicked] = useState<string[] | null>(null);
   const [nameDraft, setNameDraft] = useState("");
   const [checking, setChecking] = useState(false);
+  const [pending, setPending] = useState(false);
+  const pollFailed = useEffectEvent(onBlocked);
   const [attempt, setAttempt] = useState<AvatarAttempt | null>(null);
   const [view, setView] = useState<AvatarProgressView>(emptyAvatarProgress());
   const [pollNonce, setPollNonce] = useState(0);
@@ -79,6 +81,8 @@ export function AvatarRequest({
     setAdded([]);
     setPicked(null);
     setAttempt(null);
+    setPending(false);
+    setChecking(false);
     setPlanUsage(null);
   }
 
@@ -131,16 +135,31 @@ export function AvatarRequest({
     const controller = new AbortController();
     pollRef.current = controller;
     let timer = 0;
+    let misses = 0;
+    const deadline = Date.now() + 360_000;
     const pull = () => {
       void readAvatarAttempt(spec.path, controller.signal).then((data) => {
         if (controller.signal.aborted) return;
-        if (!data) return;
+        if ("pending" in data) {
+          misses = data.missing ? misses + 1 : 0;
+          if (misses >= 6 || Date.now() >= deadline) {
+            setPending(false);
+            pollFailed("avatar_result_unknown");
+            return;
+          }
+          setPending(true);
+          timer = window.setTimeout(pull, 3000);
+          return;
+        }
+        setPending(false);
+        if ("failure" in data) {
+          pollFailed(data.failure);
+          return;
+        }
         setAttempt(data);
         setView((current) => foldAvatarEvents(current, data, false));
         const terminal = data.review != null || data.jobs.every((job) => job.stage === "fail" || job.stage === "ready" || job.disposition === "cancelled");
-        if (!terminal) timer = window.setTimeout(pull, 2000);
-      }).catch(() => {
-        if (!controller.signal.aborted) timer = window.setTimeout(pull, 2000);
+        if (!terminal && Date.now() < deadline) timer = window.setTimeout(pull, 3000);
       });
     };
     pull();
@@ -240,22 +259,37 @@ export function AvatarRequest({
     }
     track("avatar_attempt", { result: "confirmed" });
     const current = ticket.current;
+    pollRef.current?.abort();
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
     setChecking(true);
+    setAttempt(null);
     try {
-      const data = await requestAvatarBatch({
+      const body = {
         prompt: shown.prompt,
         language: shown.language,
         addedNames: added,
         selectedIds: shown.selectedIds,
-      }, controller.signal);
+      };
+      const data = coreMode === "core"
+        ? await submitCoreAvatar(window.sessionStorage, body, controller.signal)
+        : await requestAvatarBatch(body, controller.signal);
       if (current !== ticket.current || controller.signal.aborted) return;
+      if ("pending" in data) {
+        setPending(true);
+        setPollNonce((nonce) => nonce + 1);
+        return;
+      }
+      if ("failure" in data) {
+        window.sessionStorage.removeItem(AVATAR_POLL_KEY);
+        onBlocked(data.failure);
+        return;
+      }
       rememberAvatarPoll(window.sessionStorage, data.requestId);
       setAttempt(data);
       setView(foldAvatarEvents(emptyAvatarProgress(), data, false));
-      setPollNonce((currentNonce) => currentNonce + 1);
+      if (!data.review) setPollNonce((currentNonce) => currentNonce + 1);
     } catch (error) {
       if (controller.signal.aborted || current !== ticket.current) return;
       const code = error && typeof error === "object" && "code" in error ? String((error as { code?: unknown }).code ?? "") : "";
@@ -271,7 +305,8 @@ export function AvatarRequest({
         type="button"
         data-testid="generate-avatar"
         data-state={state}
-        aria-disabled={state !== "sign-in" && state !== "confirm" && state !== "preview"}
+        disabled={checking || pending}
+        aria-disabled={checking || pending || (state !== "sign-in" && state !== "confirm" && state !== "preview")}
         aria-describedby="avatar-note"
         onClick={() => void confirmAvatar()}
         className="inline-flex min-h-11 items-center rounded-full border border-white/45 bg-black px-4 text-sm font-medium text-white hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
@@ -286,6 +321,7 @@ export function AvatarRequest({
         {included ? ` ${t("avatarIncluded")}` : ""}
         {checking ? ` ${t("avatarChecking")}` : ""}
       </p>
+      {pending ? <p data-testid="avatar-progress" role="status" className="mt-3 text-sm text-white">{t("avatarPending")}</p> : null}
       {awaitingSignIn ? <p data-testid="sign-in-wait" role="status" className="mt-2 text-sm font-medium text-white">{t("waitingForSignIn")}</p> : null}
       {shown ? (
         <div data-testid="avatar-plan" className="mt-3 max-w-xl text-sm text-white/90">
