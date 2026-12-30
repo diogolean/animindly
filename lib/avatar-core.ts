@@ -435,9 +435,10 @@ export function mapPuppetAvatar(payload: unknown, ownerId: string): AvatarAttemp
   };
 }
 
-/** A core status that is not the owner's job becomes a fixed 404. The payload is not copied. */
+/** Only an actual miss is a 404. Never copy build diagnostics into the response. */
 export function presentCorePayload(status: number, payload: unknown, ownerId: string): { status: number; body: AvatarAttempt | { error: string; code?: string } } {
-  if (status === 404 || payload == null) return { status: 404, body: avatarMissBody() };
+  if (status === 404) return { status: 404, body: avatarMissBody() };
+  const failed = { status: 502, body: { error: "A geração do avatar falhou", code: "avatar_build_failed" } };
   if (status !== 200) {
     const error = payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
       ? payload.error
@@ -454,13 +455,17 @@ export function presentCorePayload(status: number, payload: unknown, ownerId: st
     if (reason === "spend:price_unavailable" || reason === "price_unavailable") return { status: 403, body: { error: "Preço desta chamada não está publicado", code: "price_unavailable" } };
     if (reason === "spend:credential" || reason === "credential" || reason === "spend:over_cap" || reason === "over_cap") return { status: 503, body: { error: "Geração indisponível", code: "unavailable" } };
     if (reason === "disabled") return { status: 403, body: { error: "Geração desligada", code: "disabled" } };
-    return { status: status === 403 ? 403 : 502, body: avatarMissBody() };
+    if (reason === "avatar_build_failed") return failed;
+    if (reason === "core_unavailable" || reason === "core_timed_out" || status === 504 || (status === 502 && reason === "core_error")) {
+      return { status: 504, body: { error: "Não foi possível confirmar o resultado do avatar", code: "avatar_result_unknown" } };
+    }
+    return failed;
   }
   const puppet = mapPuppetAvatar(payload, ownerId);
   if (puppet) return { status: 200, body: puppet };
   if (coreNeedsChoice(payload)) return { status: 400, body: { error: "O plano do avatar está incompleto", code: "avatar_incomplete" } };
   const mapped = mapCoreAvatar(payload, ownerId);
-  if (!mapped) return { status: 502, body: avatarMissBody() };
+  if (!mapped) return failed;
   return { status: 200, body: mapped };
 }
 

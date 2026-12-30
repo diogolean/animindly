@@ -105,6 +105,7 @@ function failureCode(body: Record<string, unknown>, fallback: string) {
     : null;
   for (const value of [body.code, nested, detail, body.error]) {
     if (typeof value !== "string") continue;
+    if (value.startsWith("avatar_build:")) return "avatar_build_failed";
     const code = value.replace(/^spend:/, "");
     if (spendCodes.has(code)) return code;
     if (coreRejectionCodes[code]) return code;
