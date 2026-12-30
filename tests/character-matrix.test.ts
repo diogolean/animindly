@@ -12,6 +12,7 @@ import {
   buildCharacterMatrix,
   matrixColumns,
 } from "../lib/character-matrix";
+import { VISEMES } from "../lib/contract";
 import { EXPRESSION_ORDER } from "../lib/emotion-map";
 
 function character(name: string): LibraryCharacter {
@@ -82,8 +83,33 @@ describe("character matrix", () => {
     assert.equal(matrix.summary.gates.some((gate) => gate.name === "mouthQA.mouthless" && gate.value === "true"), true);
   });
 
-  it("adds the Newton profile row and keeps the same columns", () => {
-    const puppet = JSON.parse(readFileSync(new URL("../private/characters/isaac-newton/puppet.json", import.meta.url), "utf8"));
+  it("adds the profile row only when that view exists and keeps the same columns", () => {
+    const layer = (name: string) => ({ name, url: `${name}.png`, x: 0, y: 0, w: 8, h: 8, z: 1 });
+    const visemes = Object.fromEntries(VISEMES.map((name) => [name, { ...layer(`mouth_${name}`), z: 10 }]));
+    const face = {
+      canvas: { w: 100, h: 120 },
+      layers: [layer("head"), layer("brows"), layer("eyes"), layer("eye_white"), layer("iris"), layer("eye_socket"), layer("eyes_half"), layer("eyes_closed")],
+      visemes,
+      expressions: {
+        neutral: layer("neutral"),
+        happy: layer("happy"),
+        ironic: layer("ironic"),
+        angry: layer("angry"),
+        sad: layer("sad"),
+        surprised: layer("surprised"),
+        thoughtful: layer("thoughtful"),
+      },
+    };
+    const puppet = {
+      name: "Isaac Newton",
+      qa: { score: 100, failed: [] },
+      views: {
+        front: face,
+        "three-quarter": face,
+        "three-quarter-right": face,
+        profile: { ...face, expressions: { ...face.expressions } },
+      },
+    };
     const rig = puppetToRig(character("Isaac Newton"), puppet);
     const matrix = buildCharacterMatrix({ characterId: "chr_newton", name: "Isaac Newton", rig, puppet });
     assert.deepEqual(
@@ -92,7 +118,9 @@ describe("character matrix", () => {
     );
     assert.equal(matrix.rows[3]?.cells.find((cell) => cell.column === "mouth:X")?.status, "present");
     assert.equal(matrix.rows[3]?.cells.find((cell) => cell.column === "expression:smug_smile")?.status, "missing");
+    assert.equal(matrix.rows[3]?.cells.find((cell) => cell.column === "expression:stressed_grimace")?.status, "missing");
     assert.equal(matrix.columns.length, matrixColumns().length);
+    assert.equal(matrix.summary.gates.some((gate) => gate.name === "qa.score" && gate.value === "100"), true);
   });
 
   it("shows the charge heads as missing mouths, eyes, brows, and expressions", () => {
