@@ -193,6 +193,20 @@ describe("postgres spend ledger", { skip: url ? false : "isolated DATABASE_URL i
     assert.equal((await findReplay("usr_b", "same-key-1"))?.bodyHash, "hash-a");
   });
 
+  it("keeps only active core character builds past the normal stale cutoff", async () => {
+    const createdAt = new Date(Date.now() - 200_000).toISOString();
+    const active = entry({ operation: "character", createdAt });
+    const expired = entry({ operation: "character", createdAt: new Date(Date.now() - 290_000).toISOString() });
+    for (const row of [active, expired, entry({ createdAt }), entry({ operation: "character", provider: "mock", createdAt })]) {
+      assert.ok((await reserve({ entry: row, globalLimit: 10, userLimit: 10, ratePerMin: 10, concurrency: 4 })).ok);
+    }
+    assert.equal(await reconcileStale(120_000), 3);
+    const { entries, holds, inflight } = await listEntries();
+    assert.deepEqual(entries.filter((row) => row.status === "reserved").map((row) => row.id), [active.id]);
+    assert.equal(inflight, 1);
+    assert.equal(holds.find((hold) => hold.scope === "global")?.reservedMinor, 1);
+  });
+
   it("reconciles a stale reservation as unknown cost and releases a failed one", async () => {
     const stale = entry({ estimatedMinor: 4 });
     assert.equal((await reserve({ entry: stale, globalLimit: 10, userLimit: 10, ratePerMin: 10, concurrency: 2 })).ok, true);

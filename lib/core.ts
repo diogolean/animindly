@@ -3,6 +3,7 @@ import { opaqueUserId } from "./accounts/opaque-user";
 import { avatarBuildReason, avatarFailureCode } from "./avatar-core";
 import { productEnv } from "./product-env";
 import { spendFrame } from "./spend/context";
+import { CORE_CHARACTER_TIMEOUT_MS } from "./spend/policy";
 
 /**
  * Server-side bridge to the Omni-Engine core (products/animind_core). Keys never leave the server.
@@ -40,6 +41,15 @@ function withOwner(path: string, headers: Headers): void {
   else headers.delete("x-animind-user");
 }
 
+function isCharacterBuild(path: string, init?: RequestInit) {
+  return path === "/characters" && init?.method === "POST";
+}
+
+function isTimeout(error: unknown) {
+  const name = (error as Error)?.name;
+  return name === "TimeoutError" || name === "AbortError";
+}
+
 export async function coreFetch(path: string, init?: RequestInit): Promise<Response> {
   const base = coreUrl();
   if (!base || coreMode() !== "core") throw new Error("Core is not enabled");
@@ -55,17 +65,23 @@ export async function coreFetch(path: string, init?: RequestInit): Promise<Respo
     headers.set("idempotency-key", frame.requestId);
   }
   const attempts = (frame?.maxRetries ?? 0) + 1;
+  // Share one deadline across character transport attempts, not 285s per attempt.
+  const buildDeadline = frame && isCharacterBuild(path, init) ? AbortSignal.timeout(CORE_CHARACTER_TIMEOUT_MS) : null;
   let lastError: unknown;
   for (let attempt = 0; attempt < attempts; attempt += 1) {
+    buildDeadline?.throwIfAborted();
     try {
       return await fetch(`${base}/v1${path}`, {
         ...init,
         headers,
         cache: "no-store",
         redirect: "error",
-        signal: frame ? AbortSignal.timeout(frame.timeoutMs) : init?.signal,
+        signal: buildDeadline ?? (frame ? AbortSignal.timeout(frame.timeoutMs) : init?.signal),
       });
     } catch (error) {
+      // A timed-out build may already have spent its key. Never reserve a retry for it.
+      buildDeadline?.throwIfAborted();
+      if (buildDeadline && isTimeout(error)) throw error;
       lastError = error;
       if (!frame || attempt === attempts - 1) throw error;
       const allowed = frame.allowRetry ? await frame.allowRetry() : false;
@@ -132,6 +148,9 @@ export async function proxyJson(path: string, init?: RequestInit): Promise<Respo
         }
       }
       if (avatar) return json({ code: avatarFailureCode(error) }, r.status);
+      if (isCharacterBuild(path, init) && r.status === 504) {
+        return json({ error: "Tempo esgotado", code: "core_timed_out" }, 504);
+      }
       const fallback = r.status === 402 ? "budget" : r.status === 401 ? "credential" : "core_error";
       return json({ error: `Erro do núcleo ${r.status}`, code: failureCode(error ?? {}, fallback) }, r.status);
     }
@@ -153,8 +172,7 @@ export async function proxyJson(path: string, init?: RequestInit): Promise<Respo
     return json(data, r.status);
   } catch (e) {
     if (avatar && e instanceof SyntaxError) return json(null, 200);
-    const name = (e as Error)?.name;
-    const timeout = name === "TimeoutError" || name === "AbortError";
+    const timeout = isTimeout(e);
     if (avatar) return json({ code: timeout ? "core_timed_out" : "core_unavailable", transportFailure: true }, timeout ? 504 : 502);
     if (timeout) return json({ error: "Tempo esgotado", code: "core_timed_out" }, 504);
     return json({ error: "Núcleo indisponível", code: "core_unavailable" }, 502);

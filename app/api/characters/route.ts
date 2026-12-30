@@ -5,6 +5,8 @@ import { coreMode, coreOff, json, proxyJson } from "@/lib/core";
 import { holdUnprovenCharacter } from "@/lib/eye-rig";
 import { mockCreateCharacter } from "@/lib/mock";
 
+export const maxDuration = 300;
+
 export async function POST(req: Request) {
   const peeked = await req.clone().json().catch(() => null);
   const requested = readRequestedResolution({ requestedResolution: peeked?.requestedResolution ?? peeked?.resolution });

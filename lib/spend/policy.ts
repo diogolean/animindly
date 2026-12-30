@@ -3,6 +3,9 @@ import { generationConcurrency, generationSwitch } from "../accounts/generation-
 import type { SpendOperation } from "./catalog";
 import { findPrice, parsePriceTable, type PriceEntry, type PriceTable } from "./prices";
 
+/** Leave 15 seconds of the character route's 300s for web overhead and settlement. */
+export const CORE_CHARACTER_TIMEOUT_MS = 285_000;
+
 export interface SpendLimits {
   budgetMinor: number;
   userMinor: number;
