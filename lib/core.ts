@@ -87,13 +87,27 @@ const spendCodes = new Set([
 ]);
 
 /** FastAPI sends `detail: "spend:..."`; a background job can fail with the same block. */
+const coreRejectionCodes: Record<string, true> = {
+  admin: true,
+  login: true,
+  user: true,
+  "not found": true,
+  "job not found": true,
+  dry_run_disabled: true,
+  unavailable: true,
+  disabled: true,
+};
+
 function failureCode(body: Record<string, unknown>, fallback: string) {
   const detail = body.detail;
-  const nested = detail && typeof detail === "object" ? (detail as Record<string, unknown>).code : null;
+  const nested = typeof detail === "object" && detail !== null && "code" in detail && typeof detail.code === "string"
+    ? detail.code
+    : null;
   for (const value of [body.code, nested, detail, body.error]) {
     if (typeof value !== "string") continue;
     const code = value.replace(/^spend:/, "");
     if (spendCodes.has(code)) return code;
+    if (coreRejectionCodes[code]) return code;
     if (code === "preview missing") return "video_missing";
   }
   return fallback;
