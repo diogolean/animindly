@@ -301,6 +301,41 @@ describe("route coverage", () => {
 });
 
 describe("paid routes with a fixture core", () => {
+  it("resolves canonical and legacy mock flags before contacting a configured core", async () => {
+    let calls = 0;
+    const core = await listen((_req, res) => {
+      calls++;
+      res.end(JSON.stringify({ ok: true, generator: "gemini", diagnostic: "private" }));
+    });
+    try {
+      for (const [url, canonical, legacy, mode] of [
+        ["", "", "", "off"],
+        ["", "1", "", "mock"],
+        [core.url, "1", "0", "mock"],
+        [core.url, " ", "1", "mock"],
+        [core.url, "0", "1", "core"],
+        [core.url, "true", "", "core"],
+      ]) {
+        const app = await startApp(process.env.ANIMINDLY_DATA_DIR!, randomBytes(24).toString("hex"), {
+          ANIMINDLY_CORE_URL: url,
+          ANIMINDLY_CORE_MOCK: canonical,
+          ANIMIND_CORE_MOCK: legacy,
+        });
+        try {
+          const health = await (await fetch(`${app.base}/api/health`)).json();
+          assert.equal(health.mode, mode);
+          assert.equal(health.core?.diagnostic, undefined);
+          assert.equal(calls > 0, mode === "core");
+          calls = 0;
+        } finally {
+          await app.stop();
+        }
+      }
+    } finally {
+      await core.close();
+    }
+  });
+
   it("denies with zero provider calls, then times out and replays without a new call", { timeout: 240_000 }, async () => {
     const dir = process.env.ANIMINDLY_DATA_DIR ?? "";
     const secret = randomBytes(24).toString("base64url");
@@ -624,6 +659,10 @@ async function startApp(dir: string, secret: string, extra: Record<string, strin
       POSTGRES_URL: "",
       VERCEL: "",
       ANIMINDLY_CORE_MOCK: "",
+      ANIMIND_CORE_MOCK: "",
+      ANIMINDLY_CORE_KEY: "",
+      ANIMIND_CORE_KEY: "",
+      CORE_API_KEY: "",
       ANIMIND_CORE_URL: "",
       CORE_URL: "",
       ANIMINDLY_SPEND_LEDGER: "",

@@ -8,16 +8,16 @@ import { spendFrame } from "./spend/context";
  *
  *   ANIMINDLY_CORE_URL   core base URL, e.g. http://127.0.0.1:8787 (older names: ANIMIND_CORE_URL, CORE_URL)
  *   ANIMINDLY_CORE_KEY   bearer token, same value as the core's CORE_API_KEY (older names: ANIMIND_CORE_KEY, CORE_API_KEY)
- *   ANIMINDLY_CORE_MOCK  "1" -> use the built-in mock (dev only) when no core URL is set (older name: ANIMIND_CORE_MOCK)
+ *   ANIMINDLY_CORE_MOCK  "1" -> force the built-in mock even with a URL (older name: ANIMIND_CORE_MOCK)
  *
  * With neither a URL nor the explicit mock flag the API answers 503, so a
  * deploy can never silently ship the mock.
  */
-export const coreUrl = () => (productEnv("CORE_URL") || process.env.CORE_URL)?.replace(/\/$/, "") || null;
+const coreUrl = () => (productEnv("CORE_URL") || process.env.CORE_URL)?.trim().replace(/\/+$/, "") || null;
 const coreKey = () => productEnv("CORE_KEY") || process.env.CORE_API_KEY || "";
 
 export type CoreMode = "core" | "mock" | "off";
-export const coreMode = (): CoreMode => (coreUrl() ? "core" : productEnv("CORE_MOCK") === "1" ? "mock" : "off");
+export const coreMode = (): CoreMode => (productEnv("CORE_MOCK") === "1" ? "mock" : coreUrl() ? "core" : "off");
 
 /** Paths whose result belongs to one account. Health and shared catalogs are not in this list. */
 const OWNER_SCOPED = /^\/(render|plan|characters|preview|scenarios|jobs\/|files\/|personas\/|avatars|debates)/;
@@ -41,13 +41,18 @@ function withOwner(path: string, headers: Headers): void {
 
 export async function coreFetch(path: string, init?: RequestInit): Promise<Response> {
   const base = coreUrl();
-  if (!base) throw new Error("ANIMINDLY_CORE_URL not set");
+  if (!base || coreMode() !== "core") throw new Error("Core is not enabled");
   const headers = new Headers(init?.headers);
   if (init?.body) headers.set("content-type", "application/json");
   const key = coreKey();
   if (key) headers.set("authorization", `Bearer ${key}`);
   withOwner(path, headers);
   const frame = spendFrame();
+  // A transport retry belongs to the same reservation, not a second paid job.
+  if (frame?.requestId && init?.method === "POST") {
+    headers.set("x-request-id", frame.requestId);
+    headers.set("idempotency-key", frame.requestId);
+  }
   const attempts = (frame?.maxRetries ?? 0) + 1;
   let lastError: unknown;
   for (let attempt = 0; attempt < attempts; attempt += 1) {
@@ -56,6 +61,7 @@ export async function coreFetch(path: string, init?: RequestInit): Promise<Respo
         ...init,
         headers,
         cache: "no-store",
+        redirect: "error",
         signal: frame ? AbortSignal.timeout(frame.timeoutMs) : init?.signal,
       });
     } catch (error) {
@@ -69,28 +75,50 @@ export async function coreFetch(path: string, init?: RequestInit): Promise<Respo
   throw lastError;
 }
 
-/** Core file URLs -> same-origin /api/files/* (keeps the canvas untainted for MediaRecorder). */
-export const rewriteFileUrls = (text: string) => text.replace(/https?:\/\/[^"\s]+?\/v1\/files\//g, "/api/files/");
+/** Both absolute and root-relative core URLs must use the authenticated file route. */
+export const rewriteFileUrls = (text: string) =>
+  text.replace(/"(?:https?:\/\/[^"\s]+?)?\/v1\/files\/([^"?#]*)(?:[?#][^"]*)?"/g, '"/api/files/$1"');
+
+const spendCodes = new Set([
+  "disabled", "approval", "credential", "budget", "request_budget", "rate", "busy",
+  "over_cap", "price_unavailable", "unavailable", "ledger", "timeout", "spend_cap",
+]);
+
+/** FastAPI sends `detail: "spend:..."`; a background job can fail with the same block. */
+function failureCode(body: Record<string, unknown>, fallback: string) {
+  const detail = body.detail;
+  const nested = detail && typeof detail === "object" ? (detail as Record<string, unknown>).code : null;
+  for (const value of [body.code, nested, detail, body.error]) {
+    if (typeof value !== "string") continue;
+    const code = value.replace(/^spend:/, "");
+    if (spendCodes.has(code)) return code;
+    if (code === "preview missing") return "video_missing";
+  }
+  return fallback;
+}
 
 /** Proxy one JSON call to the core, rewriting file URLs. Network errors become 502. */
 export async function proxyJson(path: string, init?: RequestInit): Promise<Response> {
   try {
     const r = await coreFetch(path, init);
-    let text = rewriteFileUrls(await r.text());
     if (!r.ok) {
-      // FastAPI errors come as {detail}; the UI reads {error}.
-      try {
-        const d = JSON.parse(text) as { error?: string; detail?: unknown; code?: string };
-        if (typeof d.code !== "string" || !d.code) {
-          if (!d.error) d.error = typeof d.detail === "string" ? d.detail : `Erro do núcleo ${r.status}`;
-          d.code = "core_error";
-          text = JSON.stringify(d);
-        }
-      } catch {
-        text = JSON.stringify({ error: `Erro do núcleo ${r.status}`, code: "core_error" });
-      }
+      const error = await r.json().catch(() => null);
+      const fallback = r.status === 402 ? "budget" : r.status === 401 ? "credential" : "core_error";
+      return json({ error: `Erro do núcleo ${r.status}`, code: failureCode(error ?? {}, fallback) }, r.status);
     }
-    return new Response(text, { status: r.status, headers: { "content-type": "application/json" } });
+    const text = rewriteFileUrls(await r.text());
+    const key = coreKey();
+    // Provider exception messages and diagnostics can contain private request data.
+    const data = JSON.parse(text, (field, value) => {
+      if (/^(authorization|api_?key|token|generatorNote)$/i.test(field)) return undefined;
+      return key && typeof value === "string" && value.includes(key) ? value.replaceAll(key, "[redacted]") : value;
+    }) as Record<string, unknown>;
+    if ((path === "/render" || path.startsWith("/jobs/")) && data.status === "failed") {
+      data.code = failureCode(data, "render_failed");
+      delete data.error;
+      delete data.detail;
+    }
+    return json(data, r.status);
   } catch (e) {
     const name = (e as Error).name;
     if (name === "TimeoutError" || name === "AbortError") return json({ error: "Tempo esgotado", code: "core_timed_out" }, 504);

@@ -7,12 +7,15 @@ import { mockCreateCharacter } from "@/lib/mock";
 
 export async function POST(req: Request) {
   const peeked = await req.clone().json().catch(() => null);
-  const resolution = authorizeResolution(readRequestedResolution(peeked), productResolutionSupport());
+  const requested = readRequestedResolution({ requestedResolution: peeked?.requestedResolution ?? peeked?.resolution });
+  const resolution = authorizeResolution(requested, productResolutionSupport());
   if (!resolution.ok) {
     const error = resolution.code === "resolution_invalid" ? "Resolução inválida" : "4K não está habilitado";
     return json({ error, code: resolution.code }, resolution.code === "resolution_invalid" ? 400 : 403);
   }
-  return guardedGeneration(req, "character", () => perform(req, resolution.requested));
+  // The core treats the presence of either resolution field as a native portrait
+  // guarantee, even at 1K. An ordinary prompt makes no such request.
+  return guardedGeneration(req, "character", () => perform(req, requested === "absent" ? undefined : resolution.requested));
 }
 
 const MAX_UPLOAD = 6 * 1024 * 1024;
@@ -30,7 +33,7 @@ async function gateEyes(response: Response): Promise<Response> {
   }
 }
 
-async function perform(req: Request, requestedResolution: "1k" | "4k") {
+async function perform(req: Request, requestedResolution?: "1k" | "4k") {
   let body: CreateCharacterRequest;
   try {
     body = (await req.json()) as CreateCharacterRequest;
@@ -56,7 +59,9 @@ async function perform(req: Request, requestedResolution: "1k" | "4k") {
   if (mode === "core" && s.kind === "prompt") {
     const type = body.characterType === "stick" ? "stick" : "rig";
     const coreBody = {
-      ...body,
+      name: body.name,
+      source: s,
+      artStyle: body.artStyle,
       type,
       requestedResolution,
       ...(body.gender ? { gender: body.gender } : {}),
