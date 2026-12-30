@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check } from "lucide-react";
 import type { AvatarAttempt, AvatarIntent, AvatarPlan, AvatarProgressStage, CharacterView, CoreUsageView } from "@/lib/contract";
 import { addAvatarParticipant, avatarIssues, inferAvatarPlan, pinAvatarParticipant, toggleAvatarParticipant, type AvatarIssue } from "@/lib/avatar-plan";
@@ -10,7 +10,7 @@ import { requestAvatarBatch } from "@/lib/api";
 import { AvatarStage } from "@/components/avatar-stage";
 import { FixtureDebate } from "@/components/fixture-debate";
 import { useI18n } from "@/components/locale";
-import { artStyleLabel, fill, type MessageKey } from "@/lib/i18n";
+import { apiErrorMessage, artStyleLabel, fill, type MessageKey } from "@/lib/i18n";
 import { track } from "@/lib/analytics-client";
 
 const ANALYSIS_MS = 450;
@@ -61,7 +61,7 @@ export function AvatarRequest({
   const [nameDraft, setNameDraft] = useState("");
   const [checking, setChecking] = useState(false);
   const [pending, setPending] = useState(false);
-  const pollFailed = useEffectEvent(onBlocked);
+  const [failure, setFailure] = useState("");
   const [attempt, setAttempt] = useState<AvatarAttempt | null>(null);
   const [view, setView] = useState<AvatarProgressView>(emptyAvatarProgress());
   const [pollNonce, setPollNonce] = useState(0);
@@ -82,6 +82,7 @@ export function AvatarRequest({
     setPicked(null);
     setAttempt(null);
     setPending(false);
+    setFailure("");
     setChecking(false);
     setPlanUsage(null);
   }
@@ -144,7 +145,7 @@ export function AvatarRequest({
           misses = data.missing ? misses + 1 : 0;
           if (misses >= 6 || Date.now() >= deadline) {
             setPending(false);
-            pollFailed("avatar_result_unknown");
+            setFailure("avatar_result_unknown");
             return;
           }
           setPending(true);
@@ -153,9 +154,10 @@ export function AvatarRequest({
         }
         setPending(false);
         if ("failure" in data) {
-          pollFailed(avatarMessageCode(data.failure));
+          setFailure(data.failure);
           return;
         }
+        setFailure("");
         setAttempt(data);
         setView((current) => foldAvatarEvents(current, data, false));
         const terminal = data.review != null || data.jobs.every((job) => job.stage === "fail" || job.stage === "ready" || job.disposition === "cancelled");
@@ -264,6 +266,7 @@ export function AvatarRequest({
     const controller = new AbortController();
     abortRef.current = controller;
     setChecking(true);
+    setFailure("");
     setAttempt(null);
     try {
       const body = {
@@ -283,7 +286,7 @@ export function AvatarRequest({
       }
       if ("failure" in data) {
         window.sessionStorage.removeItem(AVATAR_POLL_KEY);
-        onBlocked(avatarMessageCode(data.failure));
+        setFailure(data.failure);
         return;
       }
       rememberAvatarPoll(window.sessionStorage, data.requestId);
@@ -322,6 +325,11 @@ export function AvatarRequest({
         {checking ? ` ${t("avatarChecking")}` : ""}
       </p>
       {pending ? <p data-testid="avatar-progress" role="status" className="mt-3 text-sm text-white">{t("avatarPending")}</p> : null}
+      {failure ? (
+        <p data-testid="generation-block" role="alert" className="mt-3 rounded-2xl border border-red-400/40 bg-red-400/10 px-4 py-3 text-sm text-red-100">
+          {apiErrorMessage(locale, { code: avatarMessageCode(failure) })}
+        </p>
+      ) : null}
       {awaitingSignIn ? <p data-testid="sign-in-wait" role="status" className="mt-2 text-sm font-medium text-white">{t("waitingForSignIn")}</p> : null}
       {shown ? (
         <div data-testid="avatar-plan" className="mt-3 max-w-xl text-sm text-white/90">
