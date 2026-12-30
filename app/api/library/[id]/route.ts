@@ -61,7 +61,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     }
   }
   const rig = await presentLibraryRig(stored, storedRig);
-  const matrix = buildCharacterMatrix({ characterId: stored.id, name: stored.name, rig, puppet });
+  const matrix = buildCharacterMatrix({ characterId: stored.id, name: stored.name, rig, puppet, status: stored.status });
   return json({ character: { ...character, ...(demos.length ? { demos } : {}) }, rig, matrix });
 }
 

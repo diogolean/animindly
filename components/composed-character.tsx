@@ -333,7 +333,7 @@ export function ComposedCharacter({ character, rig, matrix }: { character: Libra
       </div>
       {missingSides ? <p className="mt-3 text-sm text-muted-foreground" data-testid="missing-sides">{t("missingSides")}</p> : null}
       </div>
-      <CharacterMatrixBoard matrix={matrix ?? buildCharacterMatrix({ characterId: character.id, name: character.name, rig })} />
+      <CharacterMatrixBoard matrix={matrix ?? buildCharacterMatrix({ characterId: character.id, name: character.name, rig, status: character.status })} />
       <section className="mt-8 bg-black" data-testid="emotion-sheet" data-ground="black">
         <h2 className="text-sm font-medium">{t("emotionSheet")}</h2>
         <p className="mt-1 text-sm text-white/70" data-testid="sheet-review">{t("sheetReview")}</p>

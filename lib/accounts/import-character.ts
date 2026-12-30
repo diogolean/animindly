@@ -350,6 +350,8 @@ export async function importCharacterPackage(options: {
   if (status === "ready" && avatarPlate?.block) status = "draft";
   if (status === "ready" && blockReadyIncompleteHead(files.map((file) => file.path))) status = "draft";
   if (status === "ready" && isChargeName(name) && !chargeHasRig(puppet)) status = "draft";
+  // The Newton pack previously provided is not approved. Import does not mark it ready.
+  if (status === "ready" && /newton/i.test(name)) status = "draft";
   const character: LibraryCharacter = {
     id,
     ownerId: options.ownerId,

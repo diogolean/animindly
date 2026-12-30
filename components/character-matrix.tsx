@@ -66,6 +66,12 @@ export function CharacterMatrixBoard({ matrix }: { matrix: CharacterMatrix }) {
     <section className="mt-8 bg-black" data-testid="character-matrix" data-ground="black">
       <h2 className="text-sm font-medium">{t("matrixTitle")}</h2>
       <p className="mt-1 text-sm text-white/70">{t("matrixLead")}</p>
+      <p className="mt-1 text-xs text-white/60" data-testid="matrix-contract">
+        {t("matrixContract")}: {matrix.contract}. {t("matrixParityWait")}
+      </p>
+      <p className="mt-1 text-xs text-white/60" data-testid="matrix-signoff">
+        {t("matrixSignOff")}: {matrix.signOff ?? "—"} · {t("matrixSignOffNote")}
+      </p>
       <div className="mt-3 grid gap-2 text-sm text-white/80 sm:grid-cols-2" data-testid="matrix-summary">
         <p data-testid="matrix-counts">
           {t("matrixPresent")}: {matrix.summary.present} · {t("matrixMissing")}: {matrix.summary.missing} · {matrix.summary.total}

@@ -12,7 +12,7 @@ import { isSafeObjectKey, keyFromAssetUrl, readObject } from "../lib/accounts/ob
 import { GET as finishGoogle } from "../app/api/auth/google/callback/route";
 import { GET as startGoogle } from "../app/api/auth/google/route";
 import { authOrigin, googleAuthorizeUrl, readOAuthState, safeNext, signOAuthState } from "../lib/accounts/google";
-import { PILOT_SUPERADMIN_NAME, accountForVerifiedGoogle, assetsFor, charactersFor, createAccount, deleteCharacterFor, saveAsset, updateCharacterStatus, upsertPilotSuperAdmin, verifyLogin } from "../lib/accounts/store";
+import { PILOT_SUPERADMIN_NAME, accountForVerifiedGoogle, assetsFor, characterFor, charactersFor, createAccount, deleteCharacterFor, saveAsset, updateCharacterStatus, upsertPilotSuperAdmin, verifyLogin } from "../lib/accounts/store";
 import { captureGeneration } from "../lib/library-capture";
 import { puppetToRig } from "../lib/accounts/rig";
 import { authSecret, cookieSecure, readSession, signSession } from "../lib/accounts/session";
@@ -290,13 +290,23 @@ describe("accounts and character library", { concurrency: false }, () => {
     assert.equal(seeded.stdout.includes(password), false);
     const id = seeded.stdout.match(/character Albert Einstein id=(chr_[A-Za-z0-9_-]+)/)?.[1];
     assert.ok(id);
+    const firstStore = JSON.parse(await readFile(path.join(dir, "accounts.json"), "utf8")) as {
+      characters: { id: string; name: string; status: string }[];
+    };
+    const realista = firstStore.characters.find((character) => character.name === "Einstein realista");
+    assert.ok(realista);
+    const pilot = await verifyLogin(email, password);
+    assert.ok(pilot);
+    assert.equal((await updateCharacterStatus(pilot!, realista!.id, "draft"))?.status, "draft");
     const again = await run("scripts/seed-superadmin.ts", env);
     assert.equal(again.code, 0, again.stderr);
     assert.match(again.stdout, new RegExp(`character Albert Einstein id=${id}`));
     const stored = JSON.parse(await readFile(path.join(dir, "accounts.json"), "utf8")) as {
-      characters: { id: string; name: string; ownerId: string; views: Record<string, string>; emotionSheetUrl: string | null }[];
+      characters: { id: string; name: string; ownerId: string; status: string; views: Record<string, string>; emotionSheetUrl: string | null }[];
       assets: { characterId: string; kind: string }[];
     };
+    assert.equal(stored.characters.find((character) => character.name === "Einstein realista")?.status, "draft");
+    assert.equal(stored.characters.find((character) => character.name === "Einstein charge")?.status, "draft");
     const zipCharacter = stored.characters.find((character) => character.id === id);
     assert.ok(zipCharacter);
     assert.ok(zipCharacter.views.front?.endsWith("/views/front.png"));
@@ -305,10 +315,10 @@ describe("accounts and character library", { concurrency: false }, () => {
     assert.ok(zipCharacter.emotionSheetUrl?.endsWith("/emotion-sheet.png"));
     const names = stored.characters.map((character) => character.name).sort();
     const expected = ["Albert Einstein", "Einstein charge", "Einstein realista"];
-    if (names.includes("Isaac Newton")) expected.push("Isaac Newton");
     expected.sort();
     assert.equal(stored.characters.length, expected.length);
     assert.deepEqual(names, expected);
+    assert.equal(names.includes("Isaac Newton"), false);
     const ownerIds = new Set(stored.characters.map((character) => character.ownerId));
     assert.equal(ownerIds.size, 1);
     const kinds = stored.assets.filter((item) => item.characterId === id).map((item) => item.kind);
@@ -389,6 +399,44 @@ describe("accounts and character library", { concurrency: false }, () => {
     assert.equal(await deleteCharacterFor(superAdmin, imported.id), true);
     assert.equal(await readObject(puppetKey!), null);
     assert.deepEqual(await charactersFor(superAdmin), []);
+  });
+
+  it("keeps a character on its owner and hides it from another account", async () => {
+    const email = `pilot-${randomBytes(4).toString("hex")}@example.com`;
+    const password = randomBytes(18).toString("base64url");
+    const superAdmin = await upsertPilotSuperAdmin(email, password);
+    const owner = await createAccount(superAdmin, {
+      email: `owner-${randomBytes(3).toString("hex")}@example.com`,
+      name: "Dona",
+      password: randomBytes(12).toString("base64url"),
+      role: "user",
+    });
+    const stranger = await createAccount(superAdmin, {
+      email: `stranger-${randomBytes(3).toString("hex")}@example.com`,
+      name: "Outra",
+      password: randomBytes(12).toString("base64url"),
+      role: "user",
+    });
+    assert.equal(owner.ok && stranger.ok, true);
+    if (!owner.ok || !stranger.ok) return;
+    const imported = await importCharacterPackage({ ownerId: owner.value.id, name: "Owned pack", files: einsteinFiles() });
+    assert.equal((await characterFor(owner.value, imported.id))?.id, imported.id);
+    assert.equal(await characterFor(stranger.value, imported.id), null);
+    assert.equal((await charactersFor(stranger.value)).some((character) => character.id === imported.id), false);
+    assert.equal((await characterFor(superAdmin, imported.id))?.id, imported.id);
+  });
+
+  it("does not mark the unapproved Newton pack ready on import", async () => {
+    const email = `pilot-${randomBytes(4).toString("hex")}@example.com`;
+    const password = randomBytes(18).toString("base64url");
+    const superAdmin = await upsertPilotSuperAdmin(email, password);
+    const imported = await importCharacterPackage({
+      ownerId: superAdmin.id,
+      name: "Isaac Newton",
+      status: "ready",
+      files: einsteinFiles(),
+    });
+    assert.equal(imported.status, "draft");
   });
 
   it("imports a character folder from the script into Diogo's account", async () => {

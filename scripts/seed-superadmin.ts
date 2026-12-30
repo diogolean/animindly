@@ -3,13 +3,12 @@ import path from "node:path";
 import { databaseUrl, usesBlob } from "../lib/accounts/config";
 import { loadLocalEnv } from "../lib/accounts/env-file";
 import { productEnv } from "../lib/product-env";
-import { upsertPilotSuperAdmin } from "../lib/accounts/store";
+import { charactersFor, upsertPilotSuperAdmin } from "../lib/accounts/store";
 import { characterPackagePath, importOwnedCharacter } from "./import-character";
 
 const PRIVATE_PACKS = [
   { dir: "private/characters/einstein-realista", name: "Einstein realista" },
   { dir: "private/characters/einstein-charge", name: "Einstein charge" },
-  { dir: "private/characters/isaac-newton", name: "Isaac Newton" },
 ];
 
 /**
@@ -21,7 +20,8 @@ const PRIVATE_PACKS = [
  * With BLOB_STORE_ID or BLOB_READ_WRITE_TOKEN, later imports use Vercel Blob.
  * Locally, `.env.local` is loaded when those variables are not already set.
  * When a character zip is present, the same run imports it for that account.
- * A later seed with the same owner and display name replaces the character.
+ * A later seed keeps an existing private pack and its stored status.
+ * Isaac Newton is not seeded. That pack is not approved.
  *   ANIMINDLY_CHARACTER_ZIP (or ANIMIND_CHARACTER_ZIP), or uploads/albert_einstein.zip, or .data/inbox/albert_einstein.zip
  */
 async function main() {
@@ -43,9 +43,16 @@ async function main() {
       console.log(`character ${character.name} id=${character.id}`);
     }
     if (productEnv("SKIP_CHARACTER_IMPORT") !== "1") {
+      const mine = (await charactersFor(user)).filter((character) => character.ownerId === user.id);
+      const names = new Set(mine.map((character) => character.name.trim().toLowerCase()));
       for (const pack of PRIVATE_PACKS) {
         const dir = path.join(process.cwd(), pack.dir);
         if (!existsSync(dir) || !statSync(dir).isDirectory()) continue;
+        if (names.has(pack.name.toLowerCase())) {
+          const kept = mine.find((character) => character.name.trim().toLowerCase() === pack.name.toLowerCase());
+          if (kept) console.log(`character ${kept.name} id=${kept.id} owner=${user.id} kept`);
+          continue;
+        }
         const character = await importOwnedCharacter({ email: user.email, dir, name: pack.name });
         console.log(`character ${character.name} id=${character.id} owner=${user.id}`);
       }

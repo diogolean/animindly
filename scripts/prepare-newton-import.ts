@@ -3,10 +3,10 @@ import path from "node:path";
 import { normalizeImportFiles } from "../lib/accounts/factory-pack";
 
 /**
- * Builds the import-ready Isaac Newton folder from the validated factory pack.
+ * Builds a local Isaac Newton folder from a factory pack.
  *   npx tsx scripts/prepare-newton-import.ts --from /path/to/assets/puppets --out /path/to/newton_import
- * The output is puppet.json + views + layers/<view>/, which Import a folder already accepts.
- * Do not commit the PNG output.
+ * The output is puppet.json + views + layers/<view>/. Do not commit the PNG output.
+ * Diogo has not approved this pack. Seed and login do not import it.
  */
 function arg(name: string): string | undefined {
   const index = process.argv.indexOf(`--${name}`);

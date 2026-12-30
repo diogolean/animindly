@@ -1,15 +1,18 @@
 /**
- * Character matrix: the single contract Rigly reads for every character.
- * Rows are views. Columns are mouths, eyes, brows, and emotion-sheet expressions.
- * A missing part stays in the grid. The layout does not change per character.
+ * Presentation adapter for the character matrix.
+ * The canonical contract is `animind.matrix.v1`, owned by the core.
+ * This module draws stored parts for the page. It is not the standard
+ * and it does not check conformance. Parity waits for a published fixture.
  */
 import { puppetCharacterViews } from "./accounts/rig";
+import type { LibraryStatus } from "./accounts/types";
 import type { Character, CharacterView, Layer, Viseme } from "./contract";
 import { EXPRESSION_ORDER } from "./emotion-map";
 import type { GazeDirection } from "./eye-rig";
 import { separableGaze } from "./eye-rig";
 
-export const CHARACTER_MATRIX_VERSION = 1 as const;
+export const MATRIX_CONTRACT = "animind.matrix.v1" as const;
+export const MATRIX_PARITY = "waiting-for-fixture" as const;
 
 export const MATRIX_VIEWS = ["front", "three_quarter_left", "three_quarter_right", "profile"] as const;
 export type MatrixViewId = (typeof MATRIX_VIEWS)[number];
@@ -68,9 +71,11 @@ export interface MatrixGate {
 }
 
 export interface CharacterMatrix {
-  version: typeof CHARACTER_MATRIX_VERSION;
+  contract: typeof MATRIX_CONTRACT;
+  parity: typeof MATRIX_PARITY;
   characterId: string;
   name: string;
+  signOff: LibraryStatus | null;
   columns: MatrixColumn[];
   rows: MatrixViewRow[];
   summary: {
@@ -105,8 +110,17 @@ function addCount(count: MatrixCount, status: MatrixCellStatus): void {
   else count.missing += 1;
 }
 
+function hasLayer(view: CharacterView, name: string): boolean {
+  return view.layers.some((layer) => layer.name === name);
+}
+
+/** A torso or body plate is not a head. */
 function hasHead(view: CharacterView | null): boolean {
-  return Boolean(view?.layers.some((layer) => layer.name === "head" || layer.name === "torso" || layer.name === "body"));
+  return Boolean(view?.layers.some((layer) => layer.name === "head"));
+}
+
+function viewExists(view: CharacterView | null): boolean {
+  return Boolean(view && (view.layers.length > 0 || Object.keys(view.visemes).length > 0 || view.expressions));
 }
 
 function layerNamed(view: CharacterView, pattern: RegExp): Layer | undefined {
@@ -117,13 +131,15 @@ function restBrows(view: CharacterView): boolean {
   return view.layers.some((layer) => layer.name === "brows" || layer.name === "brow_left" || layer.name === "brow_right");
 }
 
+/** An iris alone, or an eye white alone, is not a complete open eye. */
 function openEyes(view: CharacterView): boolean {
-  return separableGaze(view.layers) || view.layers.some((layer) => layer.name === "eyes" || layer.name === "eye_white" || layer.name === "iris");
+  if (hasLayer(view, "eyes")) return true;
+  return hasLayer(view, "eye_white") && hasLayer(view, "iris");
 }
 
 function smileLayer(view: CharacterView): Layer | undefined {
   const visemes = view.visemes as CharacterView["visemes"] & { smile?: Layer };
-  return visemes.smile ?? view.expressions?.happy ?? view.expressions?.smug_smile;
+  return visemes.smile ?? view.layers.find((layer) => layer.name === "smile" || layer.name === "mouth_smile");
 }
 
 function restPose(overrides: Partial<MatrixPose> = {}): MatrixPose {
@@ -137,8 +153,8 @@ function mouthPresent(view: CharacterView, id: MatrixMouthId): boolean {
 
 function eyePresent(view: CharacterView, id: MatrixEyeId): boolean {
   if (id === "open") return openEyes(view);
-  if (id === "half") return view.layers.some((layer) => layer.name === "eyes_half");
-  if (id === "closed") return view.layers.some((layer) => layer.name === "eyes_closed");
+  if (id === "half") return hasLayer(view, "eyes_half");
+  if (id === "closed") return hasLayer(view, "eyes_closed");
   return separableGaze(view.layers);
 }
 
@@ -161,9 +177,7 @@ function cellFor(viewId: MatrixViewId, view: CharacterView | null, column: Matri
       const mouth = column.label as MatrixMouthId;
       present = mouthPresent(view, mouth);
       if (present) {
-        pose = mouth === "smile"
-          ? restPose({ emotion: view.expressions?.happy ? "happy" : view.expressions?.smug_smile ? "smug_smile" : "rest", viseme: (view.visemes as { smile?: Layer }).smile ? "smile" : "X" })
-          : restPose({ viseme: mouth });
+        pose = mouth === "smile" ? restPose({ viseme: "smile" }) : restPose({ viseme: mouth });
       }
     } else if (column.group === "eyes") {
       const eye = column.label as MatrixEyeId;
@@ -200,8 +214,8 @@ function gateValue(value: unknown): string | null {
   return null;
 }
 
-/** QA fields already stored on puppet.json. Runtime proofs are not invented here. */
-export function puppetQaGates(puppet: unknown): MatrixGate[] {
+/** QA fields already stored on puppet.json. These are not a conformance result. */
+export function storedPuppetGates(puppet: unknown): MatrixGate[] {
   const gates: MatrixGate[] = [];
   if (!puppet || typeof puppet !== "object" || Array.isArray(puppet)) return gates;
   const record = puppet as Record<string, unknown>;
@@ -235,8 +249,9 @@ function profileFromPuppet(puppet: unknown): CharacterView | null {
 }
 
 /**
- * Builds the fixed matrix from the rig the page already shows.
- * Charge uses the presented heads. Profile is included only when that view exists.
+ * Draws the same presentation grid for every character from the stored rig.
+ * Profile is included when that view exists, whatever the character is named.
+ * Human sign-off is the stored library status. Eye QA does not set it.
  */
 export function buildCharacterMatrix(input: {
   characterId: string;
@@ -244,17 +259,17 @@ export function buildCharacterMatrix(input: {
   rig: Character | null;
   puppet?: unknown;
   profile?: CharacterView | null;
+  status?: LibraryStatus | null;
 }): CharacterMatrix {
   const columns = matrixColumns();
-  const charge = /charge|caricatura/i.test(input.name);
   const puppetViews = input.puppet ? puppetCharacterViews(input.puppet) : null;
-  const profile = charge ? null : (input.profile ?? profileFromPuppet(input.puppet) ?? null);
+  const profile = input.profile ?? profileFromPuppet(input.puppet) ?? null;
   const sources: { id: MatrixViewId; view: CharacterView | null }[] = [
     { id: "front", view: input.rig?.views.front ?? puppetViews?.front ?? null },
     { id: "three_quarter_left", view: input.rig?.views.left ?? puppetViews?.left ?? null },
     { id: "three_quarter_right", view: input.rig?.views.right ?? puppetViews?.right ?? null },
   ];
-  if (profile && hasHead(profile)) sources.push({ id: "profile", view: profile });
+  if (viewExists(profile)) sources.push({ id: "profile", view: profile });
 
   const rows: MatrixViewRow[] = sources.map((source) => ({
     id: source.id,
@@ -284,9 +299,11 @@ export function buildCharacterMatrix(input: {
   }
 
   return {
-    version: CHARACTER_MATRIX_VERSION,
+    contract: MATRIX_CONTRACT,
+    parity: MATRIX_PARITY,
     characterId: input.characterId,
     name: input.name,
+    signOff: input.status ?? null,
     columns,
     rows,
     summary: {
@@ -295,7 +312,7 @@ export function buildCharacterMatrix(input: {
       total: present + missing,
       byGroup,
       byView,
-      gates: puppetQaGates(input.puppet),
+      gates: storedPuppetGates(input.puppet),
     },
   };
 }
