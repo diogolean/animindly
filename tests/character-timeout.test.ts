@@ -23,6 +23,7 @@ stub("../lib/accounts/http", {
   isUser: () => true,
 });
 const { POST, maxDuration } = load("../app/api/characters/route") as typeof import("../app/api/characters/route");
+const { GET } = load("../app/api/character-jobs/[id]/route") as typeof import("../app/api/character-jobs/[id]/route");
 const { proxyJson } = load("../lib/core") as typeof import("../lib/core");
 
 function setup(t: TestContext) {
@@ -54,66 +55,63 @@ function setup(t: TestContext) {
   });
 }
 
-it("keeps the browser progress callback, core call and reservation live for a 200s build", async (t) => {
+it("returns a character job immediately and keeps the reservation until the poll finishes", async (t) => {
   setup(t);
   assert.equal(maxDuration, 300);
   const controller = new AbortController();
   const events: string[] = [];
   const character = { id: "char_1", name: "Luna", generator: "fixture" };
+  const job = { id: "cjob_luna", status: "queued" };
   let duringBuild: Awaited<ReturnType<typeof listEntries>> | undefined;
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
     if (url === "/api/characters") {
       assert.equal(init.signal, controller.signal);
       return POST(new Request(`https://web.invalid${url}`, init));
     }
+    if (url === "/api/character-jobs/cjob_luna") {
+      return GET(new Request(`https://web.invalid${url}`), { params: Promise.resolve({ id: "cjob_luna" }) });
+    }
     if (url === "/api/scenarios") return Response.json({ scenario: "studio" });
     if (url === "/api/render") return Response.json({
       id: "mock_job", status: "done", result: { characters: [character], script: [] },
     });
-    events.push(url);
-    t.mock.timers.tick(200_000);
+    events.push(String(url));
+    if (String(url).endsWith("/v1/characters")) return Response.json(job);
+    assert.equal(new Headers(init.headers).get("x-animind-user"), "usr_test");
+    t.mock.timers.tick(400_000);
     await reconcileStale(120_000);
     duringBuild = await listEntries();
-    init.signal!.throwIfAborted();
-    return Response.json(character);
+    return Response.json({ ...job, status: "done", result: character });
   });
   const plan = inferCreationPlan("Monologue by Luna about stars");
-  const episode = await generateEpisode({
+  const pending = generateEpisode({
     plan, automatic: true, format: "16:9", catalog: fallbackVoiceCatalog(plan.language),
     signal: controller.signal,
     onCharacter(index, result) { events.push(result ? result.id : `creating ${index}`); },
     onScene() {}, onJob() {},
   });
+  await Promise.resolve();
+  t.mock.timers.tick(1500);
+  const episode = await pending;
   assert.equal(episode.result.characters[0].id, character.id);
-  assert.deepEqual(events, ["creating 0", "https://core.invalid/v1/characters", "char_1"]);
+  assert.deepEqual(events, ["creating 0", "https://core.invalid/v1/characters", "https://core.invalid/v1/character-jobs/cjob_luna", "char_1"]);
   assert.equal(controller.signal.aborted, false);
   assert.ok(duringBuild);
   assert.equal(duringBuild.entries[0].status, "reserved");
-  assert.equal(duringBuild.inflight, 1);
-  assert.equal(duringBuild.holds.find((h) => h.scope === "global")?.reservedMinor, 1);
   assert.equal((await listEntries()).entries[0].status, "succeeded");
 });
 
-it("times out at 285s without a second call or a second spend hold", async (t) => {
+it("answers the character post with a job id and does not start a second build", async (t) => {
   setup(t);
-  const core = t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
-    t.mock.timers.tick(284_999);
-    if (init.signal!.aborted) return Response.json({ detail: "too early" }, { status: 500 });
-    t.mock.timers.tick(1);
-    init.signal!.throwIfAborted();
-    return Response.json({ detail: "spend:replay" }, { status: 409 });
-  });
+  const core = t.mock.method(globalThis, "fetch", async () => Response.json({ id: "cjob_luna", status: "queued" }));
   const result = await POST(new Request("https://web.invalid/api/characters", {
     method: "POST", body: JSON.stringify({ name: "Luna", source: { kind: "prompt", prompt: "Luna" } }),
   }));
   assert.equal(core.mock.callCount(), 1);
-  assert.equal(result.status, 504);
-  assert.equal((await result.json()).code, "core_timed_out");
-  const { entries, inflight } = await listEntries();
-  assert.equal(inflight, 0);
-  assert.equal(entries[0].status, "uncertain");
-  assert.equal(entries[0].attempt, 1);
-  assert.equal(entries[0].estimatedMinor, 1);
+  assert.equal(result.status, 202);
+  assert.equal((await result.json()).id, "cjob_luna");
+  const { entries } = await listEntries();
+  assert.equal(entries[0].status, "reserved");
 });
 
 it("keeps the configured deadline for other operations and character reads", async (t) => {

@@ -93,7 +93,8 @@ async function inspectBuild(ownerId: string, store: Awaited<ReturnType<typeof av
   if (build.result && !build.transportFailure && build.result.body.code !== "avatar_result_unknown") {
     return { response: await deliver(ownerId, build.result), retryable: "error" in build.result.body };
   }
-  if (Date.now() - build.startedAt < (maxDuration + 30) * 1000) {
+  const queued = build.coreId.startsWith("cjob_");
+  if (!queued && Date.now() - build.startedAt < (maxDuration + 30) * 1000) {
     return { response: pending(build), retryable: false };
   }
   const startedAt = Date.now();
@@ -101,6 +102,13 @@ async function inspectBuild(ownerId: string, store: Awaited<ReturnType<typeof av
     method: "GET",
     headers: coreUserHeader(ownerId),
   });
+  const polled = await proxied.clone().json().catch(() => null) as { status?: unknown } | null;
+  if (proxied.ok && (polled?.status === "queued" || polled?.status === "running")) {
+    return { response: pending(build), retryable: false };
+  }
+  if (proxied.status === 404 && Date.now() - build.startedAt < (maxDuration + 30) * 1000) {
+    return { response: pending(build), retryable: false };
+  }
   const { result } = await avatarResponse(proxied, ownerId, startedAt, "GET");
   if (result.status === 404) {
     return {
@@ -169,6 +177,11 @@ export async function POST(req: Request) {
       if (adminToken) headers["x-animind-admin"] = adminToken;
       const startedAt = Date.now();
       const proxied = await proxyJson("/avatars", { method: "POST", headers, body: coreBody });
+      const early = await proxied.clone().json().catch(() => null) as { id?: unknown; status?: unknown } | null;
+      if (proxied.ok && (early?.status === "queued" || early?.status === "running") && typeof early.id === "string") {
+        await store.replace(build, { ...build, coreId: early.id, transportFailure: false });
+        return null;
+      }
       const { result, transportFailure } = await avatarResponse(proxied, actor.id, startedAt, "POST");
       const coreId = "requestId" in result.body ? result.body.requestId : build.coreId;
       const saved = await store.replace(build, { ...build, coreId, transportFailure, result });

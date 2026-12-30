@@ -70,6 +70,8 @@ async function perform(req: Request, requestedResolution?: "1k" | "4k") {
       ...(body.voiceId ? { voiceId: body.voiceId } : {}),
     };
     const response = await proxyJson("/characters", { method: "POST", body: JSON.stringify(coreBody) });
+    const queued = await response.clone().json().catch(() => null) as { id?: unknown; status?: unknown } | null;
+    if (response.ok && queued?.status === "queued" && typeof queued.id === "string") return json(queued, 202);
     return gateEyes(response);
   }
   try {

@@ -4,7 +4,7 @@ import path from "node:path";
 import { databaseUrl, onVercel } from "../accounts/config";
 import { dataDir } from "../accounts/paths";
 import type { SpendOperation } from "./catalog";
-import { CORE_CHARACTER_TIMEOUT_MS } from "./policy";
+import { CORE_CHARACTER_JOB_MS } from "./policy";
 import { sqlFor, type SqlQuery } from "./sql";
 
 export type SpendStatus = "reserved" | "succeeded" | "failed" | "timeout" | "blocked" | "uncertain" | "replay" | "read";
@@ -150,6 +150,25 @@ export function bodyHash(text: string): string {
 export function jobRef(id: string | null | undefined): string | null {
   if (!id) return null;
   return createHash("sha256").update(id).digest("hex").slice(0, 16);
+}
+
+/** Keep a character reservation open and remember which job will settle it. */
+export async function noteReservedJob(id: string, ref: string | null): Promise<void> {
+  if (!ref) return;
+  if (usesPostgres()) {
+    const db = await ready();
+    await db`UPDATE animind_spend_entries SET job_ref = ${ref}, updated_at = ${new Date().toISOString()}
+      WHERE id = ${id} AND status = 'reserved'`;
+    return;
+  }
+  await exclusive(async () => {
+    const db = await readDb();
+    const entry = db.entries.find((item) => item.id === id && item.status === "reserved");
+    if (!entry) return;
+    entry.jobRef = ref;
+    entry.updatedAt = new Date().toISOString();
+    await writeDb(db);
+  });
 }
 
 export function newSpendId(): string {
@@ -737,7 +756,7 @@ function entryFrom(row: Record<string, unknown>): SpendEntry {
 export async function reconcileStale(timeoutMs: number): Promise<number> {
   const now = Date.now();
   const cutoff = now - timeoutMs;
-  const characterCutoff = now - CORE_CHARACTER_TIMEOUT_MS;
+  const characterCutoff = now - CORE_CHARACTER_JOB_MS;
   if (usesPostgres()) {
     const db = await ready();
     const rows = await db`SELECT id FROM animind_spend_entries
