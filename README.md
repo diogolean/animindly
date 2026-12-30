@@ -118,7 +118,19 @@ A biblioteca guarda nome, referência da ficha, as vistas que a pasta trouxer (f
 
 Não há catálogo público. **Einstein realista** e **Einstein charge** são pacotes separados em `private/characters/` (o Next não serve essa pasta). O realista traz frente, 3/4 esquerda e 3/4 direita, camadas, bocas e a ficha de emoções dele. A charge traz a frente, as bocas Rhubarb, a ficha e os demos em português e inglês. Um pacote não preenche as vistas que faltam no outro.
 
-`GET /api/library` e `GET /api/library/:id` exigem sessão. Um visitante anônimo e outra conta não recebem esses personagens nem os arquivos em `/api/library/assets/...`. Um `super_admin` continua vendo todas as bibliotecas; uma conta nova criada pelo Google entra como `user`. `npm run seed` grava os dois pacotes na conta do `SEED_SUPERADMIN_EMAIL` já existente, sem escolher o primeiro cadastro. Sem esse e-mail e sem a base, os arquivos ficam no repositório e não entram em conta nenhuma.
+`GET /api/library` e `GET /api/library/:id` exigem sessão. Um visitante anônimo e outra conta não recebem esses personagens nem os arquivos em `/api/library/assets/...`. Um `super_admin` continua vendo todas as bibliotecas; uma conta nova criada pelo Google entra como `user`. `npm run seed` grava os dois pacotes na conta do `SEED_SUPERADMIN_EMAIL` já existente, sem escolher o primeiro cadastro. Sem esse e-mail e sem a base, os arquivos ficam no repositório e não entram em conta nenhuma. Um seed seguinte não substitui um pacote que já está na conta e não muda o status guardado.
+
+A página do personagem mostra a mesma grelha de apresentação para todos. `lib/character-matrix.ts` só desenha as partes guardadas. O contrato canónico é `animind.matrix.v1`, no núcleo. Esse contrato e o fixture de conformidade ainda não estão publicados aqui. Esta página não afirma paridade. A aprovação humana é o status guardado (`draft`, `ready`, `archived`) e não segue o QA dos olhos.
+
+### Como um pacote aprovado entra na conta
+
+Os PNG e o `puppet.json` de um pacote privado não entram no git. A pasta fica fora do repositório, ou em `private/characters/<nome>/` já ignorada. O dono importa com a conta certa:
+
+```bash
+npm run import-character -- --dir /caminho/do/pacote --email "$SEED_SUPERADMIN_EMAIL" --name "Nome aprovado"
+```
+
+A pasta precisa de `puppet.json`, as vistas e `layers/<vista>/`. `POST /api/library/import` aceita o mesmo pacote com sessão. Os bytes vão para `./.data` ou para o Blob. O Newton aprovado é o pacote de cabelo castanho em `private/characters/isaac-newton`. O seed e o login importam essa pasta quando ela existe. O nome do personagem não muda o status.
 
 O histórico do git público ainda contém a cópia antiga que chegou a estar em `public/characters/einstein_approved/`. Tirar a pasta de `public/` impede o site de servi-la daqui para a frente; não apaga o que já foi clonado.
 
@@ -200,13 +212,14 @@ Variáveis que você cria à mão, nos mesmos ambientes, só com o nome (o valor
 
 `VERCEL_OIDC_TOKEN` a Vercel injeta sozinha; não cole um valor. `ANIMINDLY_BLOB_ACCESS` só entra se a loja Blob for privada (`private`).
 
-`ANIMINDLY_AUTH_URL` no preview é o alias estável, por exemplo `https://<project>-git-feat-mvp-ui-<team>.vercel.app`. O hostname com hash muda a cada deploy; quem abre esse host é enviado ao alias antes de ir ao Google, e a sessão fica nesse host. Em produção, a origem é `https://animindly.com`.
+`ANIMINDLY_AUTH_URL` no preview é o alias estável, por exemplo `https://<project>-git-feat-mvp-ui-<team>.vercel.app`. O hostname com hash muda a cada deploy; quem abre esse host é enviado ao alias antes de ir ao Google, e a sessão fica nesse host. Em produção, a origem é `https://animindly.com`. Abrir `animindly.com` ou `www.animindly.com` permanece nesse host, mesmo que a variável de produção ainda aponte para o alias da Vercel.
 
 Redirect URIs do preview e da produção:
 
 ```text
 https://<project>-git-feat-mvp-ui-<team>.vercel.app/api/auth/google/callback
 https://animindly.com/api/auth/google/callback
+https://www.animindly.com/api/auth/google/callback
 ```
 
 Depois do push de `feat/mvp-ui` e de um redeploy do preview, um `vercel env pull` grava o Neon e o Blob no `.env.local`. Com essas variáveis preenchidas, o `npm run dev` da mesma pasta fala com a Vercel, não com `./.data`. Para voltar ao disco local, esvazie `DATABASE_URL`, `POSTGRES_URL`, `BLOB_STORE_ID` e `BLOB_READ_WRITE_TOKEN`.

@@ -109,14 +109,16 @@ export function presentPairMember(character: LibraryCharacter, approved: Approve
     return { ...character, layers: [...character.layers, { name: "scenery", url: sceneryUrl }] };
   }
   const clean = withoutPainted(character);
+  const demos = (clean.demos ?? []).filter((demo) => demo.kind === "script" || demo.kind === "audio");
+  const shown = demos.length ? { ...clean, demos } : { ...clean, demos: undefined };
   if (!approved) {
-    return sceneryUrl ? { ...clean, layers: [...clean.layers, { name: "scenery", url: sceneryUrl }] } : clean;
+    return sceneryUrl ? { ...shown, layers: [...shown.layers, { name: "scenery", url: sceneryUrl }] } : shown;
   }
   const views: LibraryCharacter["views"] = { front: approved.front.url };
   if (approved.left) views.three_quarter_left = approved.left.url;
   if (approved.right) views.three_quarter_right = approved.right.url;
   return {
-    ...clean,
+    ...shown,
     views,
     layers: [
       { name: "head", url: approved.front.url },

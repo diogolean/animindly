@@ -8,6 +8,7 @@ import { Loader2 } from "lucide-react";
 import { apiErrorMessage, fill, statusLabel } from "@/lib/i18n";
 import { LIBRARY_STATUSES, type LibraryCharacter, type LibraryDemo, type LibraryStatus } from "@/lib/accounts/types";
 import type { Character } from "@/lib/contract";
+import type { CharacterMatrix } from "@/lib/character-matrix";
 import { ComposedCharacter } from "@/components/composed-character";
 import { useI18n } from "@/components/locale";
 
@@ -18,6 +19,7 @@ export function CharacterDetail() {
   const { t, locale } = useI18n();
   const [character, setCharacter] = useState<LibraryCharacter | null>(null);
   const [rig, setRig] = useState<Character | null>(null);
+  const [matrix, setMatrix] = useState<CharacterMatrix | null>(null);
   const [errorCode, setErrorCode] = useState("");
   const [pending, setPending] = useState(false);
 
@@ -29,17 +31,18 @@ export function CharacterDetail() {
           router.replace(`/login?next=/characters/${id}`);
           return null;
         }
-        const data = (await response.json().catch(() => ({}))) as { code?: string; character?: LibraryCharacter; rig?: Character | null };
+        const data = (await response.json().catch(() => ({}))) as { code?: string; character?: LibraryCharacter; rig?: Character | null; matrix?: CharacterMatrix | null };
         if (!response.ok) {
           if (!cancelled) setErrorCode(data.code || "character_missing");
           return null;
         }
-        return { character: data.character ?? null, rig: data.rig ?? null };
+        return { character: data.character ?? null, rig: data.rig ?? null, matrix: data.matrix ?? null };
       })
       .then((next) => {
         if (!cancelled && next?.character) {
           setCharacter(next.character);
           setRig(next.rig);
+          setMatrix(next.matrix);
         }
       })
       .catch(() => {
@@ -108,7 +111,7 @@ export function CharacterDetail() {
 
   const ready = character.status === "ready";
   return (
-    <div data-testid="character-detail" className="mx-auto w-full min-w-0 max-w-5xl flex-1 px-5 py-6 landscape:py-4 sm:px-8 sm:py-10">
+    <div data-testid="character-detail" className="mx-auto w-full min-w-0 max-w-7xl flex-1 px-5 py-6 landscape:py-4 sm:px-8 sm:py-10">
       <Link href="/characters" className="inline-flex min-h-11 items-center text-sm text-muted-foreground hover:text-foreground">
         {t("characters")}
       </Link>
@@ -153,7 +156,7 @@ export function CharacterDetail() {
         </div>
       </div>
 
-      <ComposedCharacter character={character} rig={rig} />
+      <ComposedCharacter character={character} rig={rig} matrix={matrix} />
 
       {character.layers.length && !character.catalog ? (
         <p className="mt-4 text-xs text-muted-foreground">{fill(t("layerCount"), { count: character.layers.length })}</p>

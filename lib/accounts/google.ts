@@ -57,16 +57,41 @@ function isLoopbackOrigin(origin: string): boolean {
   }
 }
 
+/** Apex and www of the live site. Each host keeps its own Google redirect URI. */
+export function isCanonicalSiteHost(hostname: string): boolean {
+  const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  return host === "animindly.com" || host === "www.animindly.com";
+}
+
+function isCanonicalSiteOrigin(origin: string): boolean {
+  try {
+    const url = new URL(origin);
+    return (url.protocol === "http:" || url.protocol === "https:") && isCanonicalSiteHost(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Public origin for the redirect URI and the session cookie.
  * http://localhost:3000 (and the other loopback hosts) always win, so `npm run dev`
  * matches the redirect URI registered for that exact origin.
- * Anywhere else, ANIMINDLY_AUTH_URL wins so a changing preview hostname still matches Google Cloud.
- * A path on that variable is dropped; only the origin is used.
+ * animindly.com and www.animindly.com also keep the host the browser opened, even
+ * when ANIMINDLY_AUTH_URL still points at a preview alias.
+ * On a changing *.vercel.app preview host, ANIMINDLY_AUTH_URL wins so the
+ * redirect URI matches Google Cloud. A path on that variable is dropped.
  */
 export function authOrigin(req: Request): string {
   const here = requestOrigin(req);
-  if (isLoopbackOrigin(here)) return here;
+  if (isLoopbackOrigin(here) || isCanonicalSiteOrigin(here)) {
+    try {
+      const url = new URL(here);
+      if (isCanonicalSiteHost(url.hostname)) return `https://${url.hostname.toLowerCase()}`;
+    } catch {
+      // Keep the request origin.
+    }
+    return here;
+  }
   const configured = productEnv("AUTH_URL")?.trim();
   if (configured) {
     try {

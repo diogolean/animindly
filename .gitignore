@@ -78,6 +78,8 @@ web_modules/
 # Approved charge heads, hashes, and provenance. Not a puppet and not a commit.
 /private/characters/einstein-charge-approved/
 /private/characters/shared-scenery/
+/private/characters/isaac-newton/
+/public/rig-preview/
 
 # parcel-bundler cache (https://parceljs.org/)
 .cache

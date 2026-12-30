@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AvatarStage } from "@/components/avatar-stage";
+import { StandardRigGrid } from "@/components/standard-rig-grid";
 import { PendingFace } from "@/components/pending-face";
 import { useI18n } from "@/components/locale";
 import { apiErrorMessage, fill, statusLabel, type MessageKey } from "@/lib/i18n";
@@ -131,6 +132,8 @@ export function MyCharacters() {
         </p>
       ) : null}
 
+      <StandardRigGrid />
+
       {characters === null ? (
         <p className="mt-10 flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="size-4 animate-spin" /> {t("loading")}
@@ -196,7 +199,7 @@ export function MyCharacters() {
                 data-testid="character-card"
                 className="flex w-full flex-col overflow-hidden rounded-[1.5rem] border border-white/10 bg-black transition hover:border-white/25"
               >
-                <CharacterFace character={character} pendingLabel={t("pendingPart")} emptyLabel={t("noFrontView")} scenery={pair.mode === "on"} sceneryId={pair.sceneryId} />
+                <CharacterFace character={character} pendingLabel={t("missingView")} emptyLabel={t("noFrontView")} scenery={pair.mode === "on"} sceneryId={pair.sceneryId} />
                 <div className="flex items-center justify-between gap-3 px-4 py-3">
                   <div className="min-w-0">
                     <p className="truncate font-medium">{character.name}</p>

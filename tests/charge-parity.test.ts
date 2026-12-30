@@ -39,9 +39,15 @@ describe("charge parity", () => {
       { name: "body", url: "/files/layers/front/body.png" },
       { name: "mouth", url: "/files/layers/front/mouths/A.png" },
     ]);
+    painted.demos = [
+      { id: "demo/einstein_en.mp4", label: "einstein_en.mp4", kind: "video", url: "/files/demo/einstein_en.mp4" },
+      { id: "emotion-sheet-en.jpg", label: "emotion-sheet-en.jpg", kind: "image", url: "/files/emotion-sheet-en.jpg" },
+      { id: "dialog_en.txt", label: "dialog_en.txt", kind: "script", url: "/files/dialog_en.txt", text: "Hello" },
+    ];
     const shown = presentPairMember(painted, heads, "/api/packs/shared-scenery");
     assert.equal(shown.status, "draft");
     assert.equal(shown.emotionSheetUrl, null);
+    assert.deepEqual(shown.demos?.map((demo) => demo.kind), ["script"]);
     assert.equal(shown.layers.some((layer) => layer.name === "body" || layer.url.includes("body.png")), false);
     assert.equal(shown.views.front, heads.front.url);
     assert.notEqual(shown.views.three_quarter_left, shown.views.front);

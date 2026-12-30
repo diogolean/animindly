@@ -4,6 +4,8 @@ import { isUser, requireUser } from "@/lib/accounts/http";
 import { keyFromAssetUrl, readObject } from "@/lib/accounts/object-store";
 import { puppetToRig } from "@/lib/accounts/rig";
 import { presentLibraryCharacter, presentLibraryRig } from "@/lib/charge-serve";
+import { isChargeName } from "@/lib/charge-parity";
+import { buildCharacterMatrix } from "@/lib/character-matrix";
 import { assetsFor, characterFor, deleteCharacterFor, updateCharacterStatus } from "@/lib/accounts/store";
 import { isLibraryStatus, type LibraryAsset, type LibraryCharacter, type LibraryDemo } from "@/lib/accounts/types";
 
@@ -37,7 +39,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const stored = await characterFor(actor, id);
   if (!stored) return json({ error: "Personagem não encontrado", code: "character_missing" }, 404);
   const character = await presentLibraryCharacter(stored);
-  const demos = ownedDemos(character, await assetsFor(actor));
+  const owned = ownedDemos(character, await assetsFor(actor));
+  const demos = isChargeName(character.name) ? owned.filter((demo) => demo.kind === "script" || demo.kind === "audio") : owned;
   const key = keyFromAssetUrl(character.puppetUrl);
   let bytes: Buffer | null = null;
   try {
@@ -47,15 +50,19 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     return json({ error: error.message, code: error.code }, error.status);
   }
   let storedRig = null;
+  let puppet: unknown = null;
   if (bytes) {
     try {
-      storedRig = puppetToRig(stored, JSON.parse(bytes.toString("utf8")) as unknown);
+      puppet = JSON.parse(bytes.toString("utf8")) as unknown;
+      storedRig = puppetToRig(stored, puppet);
     } catch {
       storedRig = null;
+      puppet = null;
     }
   }
   const rig = await presentLibraryRig(stored, storedRig);
-  return json({ character: { ...character, ...(demos.length ? { demos } : {}) }, rig });
+  const matrix = buildCharacterMatrix({ characterId: stored.id, name: stored.name, rig, puppet, status: stored.status });
+  return json({ character: { ...character, ...(demos.length ? { demos } : {}) }, rig, matrix });
 }
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {

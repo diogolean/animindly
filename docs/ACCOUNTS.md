@@ -21,7 +21,7 @@ The Next.js app reads [`.env.example`](../.env.example). Image, script, and spee
 | Where the values live | Local `.env.local` and, for a deploy, Vercel env (Preview and Production). Never git. |
 | Callback this app sends | `{origin}/api/auth/google/callback` |
 | Registered today | `http://localhost:3000/api/auth/google/callback` (used). `http://localhost:3000/api/auth/callback/google` (registered, unused). |
-| Still to add on the client | The preview alias `https://<project>-git-feat-mvp-ui-<team>.vercel.app/api/auth/google/callback`, and production `https://animindly.com/api/auth/google/callback`. `http://127.0.0.1:3000/api/auth/google/callback` only if the browser uses that host. |
+| Still to add on the client | The preview alias `https://<project>-git-feat-mvp-ui-<team>.vercel.app/api/auth/google/callback`, production `https://animindly.com/api/auth/google/callback`, and `https://www.animindly.com/api/auth/google/callback` if www is used. Opening animindly.com or www stays on that host even when Production `ANIMINDLY_AUTH_URL` still names a preview alias. `http://127.0.0.1:3000/api/auth/google/callback` only if the browser uses that host. |
 | Pilot link | `SEED_SUPERADMIN_EMAIL=diogolean@gmail.com` so that Google account is the `super_admin`. `contato@sosilha.com.br` is a test user and becomes role `user` unless seeded on purpose. |
 | Invoices | OAuth itself is not a metered API. The Cloud billing account for this login is [Billing](https://console.cloud.google.com/billing?authuser=3) (authuser 3, `contato@sosilha.com.br`). |
 
@@ -181,3 +181,11 @@ Rate, concurrency, and budget are the ledger. There is no process-memory limiter
 | `ANIMINDLY_PRICE_TABLE_JSON` | Optional operator price table. Invalid JSON fails closed. Empty uses the unpublished table in the repo, which has no rows, so paid calls stay denied. |
 | `ANIMINDLY_GA_MEASUREMENT_ID` | Public GA4 measurement id. Empty disables the tag. Preview host only until collection is checked. Direct gtag, not GTM. |
 | `SEED_SUPERADMIN_PASSWORD` | Pilot password for email login. Local `.env.local` and Vercel env. Never git. |
+
+## Character packs and the matrix
+
+Private character files stay out of git. An approved pack reaches an account by `npm run import-character -- --dir <folder> --email <owner>` or by `POST /api/library/import` with that owner's session. The folder holds `puppet.json`, the views, and `layers/<view>/`. The bytes go to `./.data` or to Blob. Seed keeps a pack that is already on the account and does not change its stored status.
+
+The approved brown-hair pack is `private/characters/isaac-newton`. Seed and login import that folder when it is present. Import does not change status from the character name.
+
+The character page draws one presentation grid for every character. `lib/character-matrix.ts` is that adapter. The canonical contract is `animind.matrix.v1` in the core, with conformance owned there. The contract and its fixture are not published in this repo yet, so the page does not claim parity. Human sign-off is the stored library status. Eye QA does not set that status.

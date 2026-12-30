@@ -7,6 +7,7 @@ import { isChargeName } from "../charge-parity";
 import { blockReadyWithoutEyes } from "../eye-gate";
 import type { LibraryCharacter, LibraryDemo, LibraryStatus, LibraryViewName } from "./types";
 import { isLibraryStatus } from "./types";
+import { normalizeImportFiles } from "./factory-pack";
 
 const MAX_FILE = 8 * 1024 * 1024;
 const MAX_TOTAL = 64 * 1024 * 1024;
@@ -274,11 +275,12 @@ export async function importCharacterPackage(options: {
     total += file.bytes.length;
     files.push({ path: rel, bytes: file.bytes });
   }
-  if (files.length > MAX_FILES) throw new ImportError("Pasta com arquivos demais");
-  if (total > MAX_TOTAL) throw new ImportError("Pasta grande demais (máx. 64 MB)", 413);
   const rooted = stripSharedRoot(files);
   files.length = 0;
-  files.push(...rooted);
+  files.push(...normalizeImportFiles(rooted));
+  total = files.reduce((sum, file) => sum + file.bytes.length, 0);
+  if (files.length > MAX_FILES) throw new ImportError("Pasta com arquivos demais");
+  if (total > MAX_TOTAL) throw new ImportError("Pasta grande demais (máx. 64 MB)", 413);
   const puppets = files.filter((file) => file.path === "puppet.json" || file.path.endsWith("/puppet.json"));
   puppets.sort((a, b) => a.path.length - b.path.length);
   const puppetFile = puppets[0];
