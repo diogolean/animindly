@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AvatarStage } from "@/components/avatar-stage";
+import { StandardRigGrid } from "@/components/standard-rig-grid";
 import { PendingFace } from "@/components/pending-face";
 import { useI18n } from "@/components/locale";
 import { apiErrorMessage, fill, statusLabel, type MessageKey } from "@/lib/i18n";
@@ -130,6 +131,8 @@ export function MyCharacters() {
           {apiErrorMessage(locale, { code: errorCode })}
         </p>
       ) : null}
+
+      <StandardRigGrid />
 
       {characters === null ? (
         <p className="mt-10 flex items-center gap-2 text-sm text-muted-foreground">
