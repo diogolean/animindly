@@ -439,13 +439,18 @@ export function mapPuppetAvatar(payload: unknown, ownerId: string): AvatarAttemp
 export function presentCorePayload(status: number, payload: unknown, ownerId: string): { status: number; body: AvatarAttempt | { error: string; code?: string } } {
   if (status === 404 || payload == null) return { status: 404, body: avatarMissBody() };
   if (status !== 200) {
-    const error = payload && typeof payload === "object" && typeof (payload as { error?: unknown }).error === "string"
-      ? (payload as { error: string }).error
+    const error = payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
+      ? payload.error
       : "";
-    if (error === "admin" || error === "login") return { status: 403, body: { error: "Esta conta ainda não pode gerar", code: "unapproved" } };
-    if (error === "spend:approval") return { status: 403, body: { error: "O núcleo não aprovou este gasto", code: "approval" } };
-    if (error === "spend:price_unavailable") return { status: 403, body: { error: "Preço desta chamada não está publicado", code: "price_unavailable" } };
-    if (error === "spend:credential" || error === "spend:over_cap") return { status: 503, body: { error: "Geração indisponível", code: "unavailable" } };
+    const code = payload && typeof payload === "object" && "code" in payload && typeof payload.code === "string"
+      ? payload.code
+      : "";
+    const reason = error || code;
+    if (reason === "admin" || reason === "login") return { status: 403, body: { error: "Esta conta ainda não pode gerar", code: "unapproved" } };
+    if (reason === "spend:approval" || reason === "approval") return { status: 403, body: { error: "O núcleo não aprovou este gasto", code: "approval" } };
+    if (reason === "spend:price_unavailable" || reason === "price_unavailable") return { status: 403, body: { error: "Preço desta chamada não está publicado", code: "price_unavailable" } };
+    if (reason === "spend:credential" || reason === "credential" || reason === "spend:over_cap" || reason === "over_cap") return { status: 503, body: { error: "Geração indisponível", code: "unavailable" } };
+    if (reason === "disabled") return { status: 403, body: { error: "Geração desligada", code: "disabled" } };
     return { status: status === 403 ? 403 : 502, body: avatarMissBody() };
   }
   const puppet = mapPuppetAvatar(payload, ownerId);
