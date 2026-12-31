@@ -27,6 +27,41 @@ function castVoices(drafts: CreationPlan["characters"], { voices }: VoiceCatalog
   });
 }
 
+const foldName = (value: string) =>
+  value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+/** Validated packs. A debate with these names must not start a paid image call. */
+export function packIdForName(name: string): string | null {
+  const words = new Set(foldName(name).split(/[^a-z0-9]+/).filter(Boolean));
+  if (words.has("charge") || words.has("caricature") || words.has("caricatura")) return null;
+  if (words.has("newton")) return "isaac_newton";
+  if (words.has("einstein")) return "albert_einstein";
+  return null;
+}
+
+function sameCastName(left: string, right: string) {
+  const pack = packIdForName(left);
+  return foldName(left) === foldName(right) || (pack !== null && pack === packIdForName(right));
+}
+
+async function libraryCharacter(name: string, signal?: AbortSignal): Promise<Character | null> {
+  try {
+    const listed = await fetch("/api/library", { signal, cache: "no-store" });
+    if (!listed.ok) return null;
+    const body = (await listed.json()) as { characters?: { id?: string; name?: string }[] };
+    const hit = (body.characters ?? []).find((item) => item.id && item.name && sameCastName(item.name, name));
+    if (!hit?.id) return null;
+    const detail = await fetch(`/api/library/${encodeURIComponent(hit.id)}`, { signal, cache: "no-store" });
+    if (!detail.ok) return null;
+    const payload = (await detail.json()) as { rig?: Character | null };
+    if (!payload.rig?.views) return null;
+    return { ...payload.rig, id: packIdForName(name) ?? payload.rig.id ?? hit.id, name, status: "ready" };
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return null;
+  }
+}
+
 /** One click, one render. Each paid POST gets its own server reservation, in order. */
 export async function generateEpisode(options: EpisodeOptions) {
   const { plan, automatic, format, libraryRig, signal } = options;
@@ -37,14 +72,17 @@ export async function generateEpisode(options: EpisodeOptions) {
   for (const [index, draft] of drafts.entries()) {
     options.onCharacter(index);
     const name = draft.name.trim();
-    const character = index === 0 && libraryRig ? { ...libraryRig, name } : await createCharacter({
-      name,
-      source: { kind: "prompt", prompt: draft.prompt.trim() },
-      characterType: plan.characterType,
-      artStyle: plan.artStyle,
-      gender: draft.gender,
-      voiceId: draft.voiceId,
-    }, signal);
+    const reused = index === 0 && libraryRig ? { ...libraryRig, name } : await libraryCharacter(name, signal);
+    const character = reused ?? (packIdForName(name)
+      ? null
+      : await createCharacter({
+        name,
+        source: { kind: "prompt", prompt: draft.prompt.trim() },
+        characterType: plan.characterType,
+        artStyle: plan.artStyle,
+        gender: draft.gender,
+        voiceId: draft.voiceId,
+      }, signal));
     if (!character?.id || !character.name || character.generator === "mock") throw new ApiError(502, "character_unavailable", "");
     characters.push(character);
     options.onCharacter(index, character);
