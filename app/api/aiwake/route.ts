@@ -3,7 +3,7 @@ import { isUser, requireUser } from "@/lib/accounts/http";
 import { rememberOwned } from "@/lib/accounts/owned";
 import { readAiwakeRequest } from "@/lib/aiwake";
 import { mockCreateAiwakeJob } from "@/lib/aiwake-jobs";
-import { aiwakeMockAllowed } from "@/lib/aiwake-mode";
+import { aiwakeMockAllowed, requestHost } from "@/lib/aiwake-mode";
 import { coreConfigured, coreOff, coreUserHeader, json, proxyJson } from "@/lib/core";
 
 export const maxDuration = 30;
@@ -24,7 +24,7 @@ async function perform(req: Request) {
   const parsed = readAiwakeRequest(body);
   if ("error" in parsed) return json({ error: parsed.error, code: parsed.code }, 400);
 
-  if (aiwakeMockAllowed()) {
+  if (aiwakeMockAllowed(requestHost(req))) {
     const job = await mockCreateAiwakeJob(parsed.request, actor.id);
     await rememberOwned(actor.id, JSON.stringify(job));
     return json(job, 202);

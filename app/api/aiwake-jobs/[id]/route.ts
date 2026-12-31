@@ -2,21 +2,21 @@ import { guardedRead } from "@/lib/accounts/generation";
 import type { PublicUser } from "@/lib/accounts/types";
 import { jobKey, ownsResource, rememberOwned } from "@/lib/accounts/owned";
 import { mockGetAiwakeJob } from "@/lib/aiwake-jobs";
-import { aiwakeMockAllowed } from "@/lib/aiwake-mode";
+import { aiwakeMockAllowed, requestHost } from "@/lib/aiwake-mode";
 import { coreConfigured, coreUserHeader, json, proxyJson } from "@/lib/core";
 import { jobRef, listEntries, settle } from "@/lib/spend/ledger";
 
 /** Poll one Aiwake job. This read does not start a generation. */
 export async function GET(req: Request, context: { params: Promise<{ id: string }> }) {
-  return guardedRead(req, "job", (actor) => perform(actor, context));
+  return guardedRead(req, "job", (actor) => perform(actor, context, req));
 }
 
-async function perform(actor: PublicUser, { params }: { params: Promise<{ id: string }> }) {
+async function perform(actor: PublicUser, { params }: { params: Promise<{ id: string }> }, req: Request) {
   const { id } = await params;
   const key = jobKey(id);
   if (!key || !(await ownsResource(actor.id, "job", key))) return json({ error: "Job não encontrado" }, 404);
   if (key.startsWith("mock_")) {
-    if (!aiwakeMockAllowed()) return json({ error: "Job não encontrado", code: "core_error" }, 404);
+    if (!aiwakeMockAllowed(requestHost(req))) return json({ error: "Job não encontrado", code: "core_error" }, 404);
     const job = await mockGetAiwakeJob(key, actor.id);
     if (!job) return json({ error: "Job não encontrado" }, 404);
     const text = JSON.stringify(job);
