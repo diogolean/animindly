@@ -186,12 +186,16 @@ describe("aiwake jobs", () => {
     process.env.ANIMINDLY_CORE_URL = "https://core.invalid";
     process.env.ANIMINDLY_CORE_KEY = "core-test-key";
     assert.equal(aiwakeMockAllowed(), false);
+    delete process.env.VERCEL_ENV;
+    assert.equal(aiwakeMockAllowed("animindly.com"), false);
+    assert.equal(aiwakeMockAllowed("www.animindly.com"), false);
+    assert.equal(aiwakeMockAllowed("localhost"), true);
     const original = globalThis.fetch;
     globalThis.fetch = (async () => new Response(JSON.stringify({ detail: "not found" }), { status: 404 })) as typeof fetch;
     try {
-      const created = await POST(new Request("https://web.invalid/api/aiwake", {
+      const created = await POST(new Request("https://animindly.com/api/aiwake", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", host: "animindly.com" },
         body: JSON.stringify(cast),
       }));
       assert.equal(created.status, 404);
