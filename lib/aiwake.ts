@@ -32,10 +32,10 @@ export interface AiwakeJobResult {
   language: "pt-BR" | "en-US";
   characters: AiwakeCastMember[];
   script: AiwakeLine[];
-  videoUrl: null;
-  writer: "mock";
-  live: false;
-  episode: "script";
+  videoUrl: string | null;
+  writer: "mock" | "fixture" | "deepseek";
+  live: boolean;
+  episode: "script" | "video";
 }
 
 export interface AiwakeJob {
@@ -45,7 +45,7 @@ export interface AiwakeJob {
   stage?: "script" | "voices" | "episode";
   result?: AiwakeJobResult;
   code?: string;
-  core: "mock" | "pending";
+  core?: "mock" | "pending" | "core";
 }
 
 export interface AiwakeRequest {

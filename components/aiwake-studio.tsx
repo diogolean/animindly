@@ -105,6 +105,10 @@ export function AiwakeStudio() {
         return;
       }
       setJob(body);
+      if (body.status === "done" || body.status === "failed") {
+        setBusy(false);
+        return;
+      }
       await poll(body.id);
     } catch {
       setErrorCode("request_failed");
@@ -249,7 +253,11 @@ export function AiwakeStudio() {
               ))}
             </ol>
           ) : null}
-          {job.result ? <p className="mt-3 text-xs text-muted-foreground">{t("aiwakeNoVideo")}</p> : null}
+          {job.result?.videoUrl ? (
+            <video data-testid="aiwake-video" className="mt-4 w-full max-w-sm" controls src={job.result.videoUrl} />
+          ) : job.result ? (
+            <p className="mt-3 text-xs text-muted-foreground">{t("aiwakeNoVideo")}</p>
+          ) : null}
         </section>
       ) : null}
     </div>

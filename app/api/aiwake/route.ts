@@ -9,7 +9,7 @@ export const maxDuration = 30;
 
 /**
  * Start one Aiwake job. Admin and super_admin only.
- * The live core has no /v1/aiwake/jobs yet. A 404 there falls back to the site mock.
+ * A core that still answers 404 falls back to the site mock.
  * The mock never calls a paid provider.
  */
 export async function POST(req: Request) {
