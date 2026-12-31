@@ -33,18 +33,29 @@ export interface AiwakeJobResult {
   characters: AiwakeCastMember[];
   script: AiwakeLine[];
   videoUrl: string | null;
-  writer: "mock" | "fixture" | "deepseek";
+  writer: "mock" | "deepseek" | "unconfigured";
   live: boolean;
   episode: "script" | "video";
+  model?: string;
+}
+
+export interface AiwakeJobCost {
+  reservedCents: number | null;
+  spentCents: number | null;
+  currency: string | null;
 }
 
 export interface AiwakeJob {
   id: string;
-  status: "queued" | "running" | "done" | "failed";
+  status: "queued" | "running" | "done" | "failed" | "partial";
   progress: number;
   stage?: "script" | "voices" | "episode";
   result?: AiwakeJobResult;
   code?: string;
+  reason?: string;
+  error?: string;
+  heartbeatAt?: number;
+  cost?: AiwakeJobCost;
   core?: "mock" | "pending" | "core";
 }
 

@@ -10,6 +10,7 @@ import { useI18n } from "@/components/locale";
 import { apiErrorMessage } from "@/lib/i18n";
 import { portraitImageUrl, readyCast } from "@/lib/catalog";
 import type { AiwakeCastMember, AiwakeFormat, AiwakeJob, AiwakeLiveFormat } from "@/lib/aiwake";
+import { pollAiwakeJob } from "@/lib/aiwake-poll";
 import type { LibraryCharacter, PublicUser } from "@/lib/accounts/types";
 
 const FORMATS: AiwakeFormat[] = ["debate", "battle", "rap_battle"];
@@ -63,21 +64,12 @@ export function AiwakeStudio() {
   }
 
   async function poll(id: string) {
-    for (;;) {
-      const response = await fetch(`/api/aiwake-jobs/${encodeURIComponent(id)}`, { cache: "no-store" });
-      const body = (await response.json().catch(() => null)) as AiwakeJob | { code?: string } | null;
-      if (!response.ok || !body || !("status" in body)) {
-        setErrorCode((body && "code" in body && body.code) || "request_failed");
-        setBusy(false);
-        return;
-      }
-      setJob(body);
-      if (body.status === "done" || body.status === "failed") {
-        setBusy(false);
-        return;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 400));
+    const outcome = await pollAiwakeJob(id, { onUpdate: setJob });
+    if (!outcome.ok) {
+      if (outcome.job) setJob(outcome.job);
+      setErrorCode(outcome.code);
     }
+    setBusy(false);
   }
 
   async function start() {
@@ -105,7 +97,7 @@ export function AiwakeStudio() {
         return;
       }
       setJob(body);
-      if (body.status === "done" || body.status === "failed") {
+      if (body.status === "done" || body.status === "failed" || body.status === "partial") {
         setBusy(false);
         return;
       }
@@ -120,7 +112,7 @@ export function AiwakeStudio() {
     <div data-testid="aiwake-page" className="mx-auto flex w-full min-w-0 max-w-5xl flex-1 flex-col px-5 py-6 sm:px-8 sm:py-10">
       <h1 className="text-3xl font-medium tracking-tight">{t("aiwakeTitle")}</h1>
       <p className="mt-2 max-w-2xl text-sm text-muted-foreground">{t("aiwakeLead")}</p>
-      <p data-testid="aiwake-mock-note" className="mt-3 max-w-2xl text-sm text-amber-200">{t("aiwakeMockNote")}</p>
+      {job?.core === "mock" ? <p data-testid="aiwake-mock-note" className="mt-3 max-w-2xl text-sm text-amber-200">{t("aiwakeMockNote")}</p> : null}
 
       {viewer === undefined ? (
         <p className="mt-10 flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> {t("loading")}</p>
@@ -237,12 +229,36 @@ export function AiwakeStudio() {
 
       {job ? (
         <section data-testid="aiwake-job" data-status={job.status} className="mt-8 rounded-[1.5rem] border border-white/10 p-4">
-          <p className="text-sm">
-            {job.status === "done" ? t("aiwakeDone") : t("aiwakeProgress")}
+          <p className="text-sm" data-testid="aiwake-status">
+            {job.status === "done" && (job.core === "mock" || job.result?.writer === "mock" || job.result?.live === false)
+              ? t("aiwakeDoneSample")
+              : job.status === "done"
+                ? t("aiwakeDone")
+                : job.status === "partial"
+                  ? t("aiwakePartial")
+                  : job.status === "failed"
+                    ? t("aiwakeFailed")
+                    : t("aiwakeProgress")}
             {job.stage ? ` · ${job.stage}` : ""}
             {` · ${Math.round(job.progress * 100)}%`}
           </p>
-          {job.result ? (
+          {job.status === "failed" || job.status === "partial" ? (
+            <p data-testid="aiwake-reason" className="mt-2 text-sm text-red-400">
+              {apiErrorMessage(locale, { code: job.reason || job.code || "request_failed" })}
+            </p>
+          ) : null}
+          {job.result?.writer ? (
+            <p data-testid="aiwake-writer" className="mt-2 text-xs text-muted-foreground">
+              {t("aiwakeWriter")}: {job.result.writer}
+            </p>
+          ) : null}
+          {job.cost && (job.cost.reservedCents !== null || job.cost.spentCents !== null) ? (
+            <p data-testid="aiwake-cost" className="mt-2 text-xs text-muted-foreground">
+              {t("aiwakeCost")}: {job.cost.reservedCents ?? "—"} / {job.cost.spentCents ?? "—"}
+              {job.cost.currency ? ` ${job.cost.currency}` : ""}
+            </p>
+          ) : null}
+          {job.result?.script?.length ? (
             <ol data-testid="aiwake-script" className="mt-4 grid gap-2">
               {job.result.script.map((line, index) => (
                 <li key={`${line.speaker}-${index}`} className="text-sm">
@@ -255,8 +271,10 @@ export function AiwakeStudio() {
           ) : null}
           {job.result?.videoUrl ? (
             <video data-testid="aiwake-video" className="mt-4 w-full max-w-sm" controls src={job.result.videoUrl} />
-          ) : job.result ? (
-            <p className="mt-3 text-xs text-muted-foreground">{t("aiwakeNoVideo")}</p>
+          ) : job.status === "done" && job.result ? (
+            <p className="mt-3 text-xs text-muted-foreground">
+              {job.core === "mock" || job.result.writer === "mock" ? t("aiwakeNoVideoSample") : t("aiwakeNoVideo")}
+            </p>
           ) : null}
         </section>
       ) : null}
