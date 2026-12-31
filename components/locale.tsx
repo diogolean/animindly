@@ -1,0 +1,71 @@
+"use client";
+
+import { createContext, useCallback, useContext, useEffect, useSyncExternalStore, type ReactNode } from "react";
+import { translate, type Locale, type MessageKey } from "@/lib/i18n";
+
+const KEY = "animindly-locale";
+
+function subscribeLocale(update: () => void) {
+  window.addEventListener("storage", update);
+  window.addEventListener(KEY, update);
+  return () => {
+    window.removeEventListener("storage", update);
+    window.removeEventListener(KEY, update);
+  };
+}
+
+const LocaleContext = createContext<{
+  locale: Locale;
+  setLocale: (locale: Locale) => void;
+  t: (key: MessageKey) => string;
+}>({
+  locale: "en",
+  setLocale: () => undefined,
+  t: (key) => translate("en", key),
+});
+
+export function LocaleProvider({ children }: { children: ReactNode }) {
+  const locale = useSyncExternalStore<Locale>(subscribeLocale,
+    () => window.localStorage.getItem(KEY) === "pt-BR" ? "pt-BR" : "en", () => "en");
+  const t = useCallback((key: MessageKey) => translate(locale, key), [locale]);
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
+  const setLocale = (next: Locale) => {
+    window.localStorage.setItem(KEY, next);
+    window.dispatchEvent(new Event(KEY));
+  };
+  return (
+    <LocaleContext.Provider value={{ locale, setLocale, t }}>
+      {children}
+    </LocaleContext.Provider>
+  );
+}
+
+export function useI18n() {
+  return useContext(LocaleContext);
+}
+
+export function LanguageToggle() {
+  const { locale, setLocale, t } = useI18n();
+  const next = locale === "en" ? "pt-BR" : "en";
+  return (
+    <button
+      type="button"
+      data-testid="locale-toggle"
+      aria-pressed={locale === "pt-BR"}
+      aria-label={t("language")}
+      onClick={() => setLocale(next)}
+      className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-3 text-sm text-muted-foreground"
+    >
+      {locale === "en" ? "EN" : "PT"}
+    </button>
+  );
+}
+
+export function SiteFooter() {
+  const { t } = useI18n();
+  return (
+    <footer className="px-4 py-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-center text-xs text-muted-foreground/70">{t("footer")}</footer>
+  );
+}
