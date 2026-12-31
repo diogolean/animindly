@@ -44,6 +44,7 @@ const OPERATIONS = new Set<string>([
   "voice",
   "tone",
   "avatar",
+  "aiwake",
 ]);
 
 export function parsePriceTable(raw: string | undefined): PriceTable | { error: string } {

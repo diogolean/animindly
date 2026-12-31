@@ -83,6 +83,9 @@ export function SiteHeader() {
           <Link href="/projects" data-testid="projects-link" className="inline-flex min-h-11 items-center text-sm text-muted-foreground hover:text-foreground">
             {t("projects")}
           </Link>
+          <Link href="/aiwake" data-testid="aiwake-link" className="inline-flex min-h-11 items-center text-sm text-muted-foreground hover:text-foreground">
+            {t("aiwake")}
+          </Link>
           {user.role === "super_admin" ? (
             <Link href="/admin/gastos" data-testid="spend-link" className="inline-flex min-h-11 items-center text-sm text-muted-foreground hover:text-foreground">
               {t("spend")}
@@ -104,6 +107,9 @@ export function SiteHeader() {
         <>
         <Link href="/projects" data-testid="projects-link" className="inline-flex min-h-11 items-center text-sm text-muted-foreground hover:text-foreground">
           {t("projects")}
+        </Link>
+        <Link href="/aiwake" data-testid="aiwake-link" className="inline-flex min-h-11 items-center text-sm text-muted-foreground hover:text-foreground">
+          {t("aiwake")}
         </Link>
         <Link href="/login" data-testid="login-link" className="inline-flex min-h-11 items-center text-sm text-muted-foreground hover:text-foreground">
           {t("signIn")}

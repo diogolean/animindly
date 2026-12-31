@@ -16,13 +16,14 @@ import { CORE_CHARACTER_TIMEOUT_MS } from "./spend/policy";
  * deploy can never silently ship the mock.
  */
 const coreUrl = () => (productEnv("CORE_URL") || process.env.CORE_URL)?.trim().replace(/\/+$/, "") || null;
+export const coreConfigured = () => Boolean(coreUrl());
 const coreKey = () => productEnv("CORE_KEY") || process.env.CORE_API_KEY || "";
 
 export type CoreMode = "core" | "mock" | "off";
 export const coreMode = (): CoreMode => (productEnv("CORE_MOCK") === "1" ? "mock" : coreUrl() ? "core" : "off");
 
 /** Paths whose result belongs to one account. Health and shared catalogs are not in this list. */
-const OWNER_SCOPED = /^\/(render|plan|characters|character-jobs|preview|scenarios|jobs\/|files\/|personas\/|avatars|debates)/;
+const OWNER_SCOPED = /^\/(render|plan|characters|character-jobs|preview|scenarios|jobs\/|files\/|personas\/|avatars|debates|aiwake)/;
 
 export function coreUserHeader(userId: string | null | undefined): { "x-animind-user"?: string } {
   const id = opaqueUserId(userId);
@@ -50,9 +51,9 @@ function isTimeout(error: unknown) {
   return name === "TimeoutError" || name === "AbortError";
 }
 
-export async function coreFetch(path: string, init?: RequestInit): Promise<Response> {
+export async function coreFetch(path: string, init?: RequestInit, forceCore = false): Promise<Response> {
   const base = coreUrl();
-  if (!base || coreMode() !== "core") throw new Error("Core is not enabled");
+  if (!base || (!forceCore && coreMode() !== "core")) throw new Error("Core is not enabled");
   const headers = new Headers(init?.headers);
   if (init?.body) headers.set("content-type", "application/json");
   const key = coreKey();
@@ -131,11 +132,11 @@ function failureCode(body: Record<string, unknown>, fallback: string) {
 }
 
 /** Proxy one JSON call to the core, rewriting file URLs. Network errors become 502. */
-export async function proxyJson(path: string, init?: RequestInit): Promise<Response> {
+export async function proxyJson(path: string, init?: RequestInit, forceCore = false): Promise<Response> {
   const avatar = path === "/avatars" || (path.startsWith("/avatars/") && path !== "/avatars/plan");
   const startedAt = Date.now();
   try {
-    const r = await coreFetch(path, init);
+    const r = await coreFetch(path, init, forceCore);
     const secrets = [coreKey(), productEnv("ADMIN_TOKEN")];
     if (!r.ok) {
       const error = await r.json().catch(() => null);

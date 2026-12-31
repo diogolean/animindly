@@ -238,7 +238,7 @@ export async function finishGeneration(ticket: GenerationTicket, response: Respo
         // A failed record leaves the id unbound, so a later read is 404. The provider response still settles.
       }
     }
-    const queued = ticket.operation === "character" && status === 202 && (() => {
+    const queued = (ticket.operation === "character" || ticket.operation === "aiwake") && status === 202 && (() => {
       try { return (JSON.parse(text) as { status?: unknown }).status === "queued"; } catch { return false; }
     })();
     if (queued) {

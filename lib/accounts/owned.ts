@@ -12,7 +12,7 @@ import { sqlFor, type SqlQuery } from "../spend/sql";
  */
 
 const JOB_ID = /^[A-Za-z0-9_-]{1,4096}$/;
-const JOB_STATUS = new Set(["queued", "running", "done", "failed"]);
+const JOB_STATUS = new Set(["queued", "running", "done", "failed", "partial"]);
 const FILE_PART = /^[\w.~-]+$/u;
 
 type Kind = "job" | "file";
