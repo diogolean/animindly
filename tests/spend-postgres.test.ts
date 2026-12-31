@@ -196,7 +196,7 @@ describe("postgres spend ledger", { skip: url ? false : "isolated DATABASE_URL i
   it("keeps only active core character builds past the normal stale cutoff", async () => {
     const createdAt = new Date(Date.now() - 200_000).toISOString();
     const active = entry({ operation: "character", createdAt });
-    const expired = entry({ operation: "character", createdAt: new Date(Date.now() - 290_000).toISOString() });
+    const expired = entry({ operation: "character", createdAt: new Date(Date.now() - 16 * 60_000).toISOString() });
     for (const row of [active, expired, entry({ createdAt }), entry({ operation: "character", provider: "mock", createdAt })]) {
       assert.ok((await reserve({ entry: row, globalLimit: 10, userLimit: 10, ratePerMin: 10, concurrency: 4 })).ok);
     }

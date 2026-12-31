@@ -137,7 +137,7 @@ export function AvatarRequest({
     pollRef.current = controller;
     let timer = 0;
     let misses = 0;
-    const deadline = Date.now() + 360_000;
+    const deadline = Date.now() + 15 * 60_000;
     const pull = () => {
       void readAvatarAttempt(spec.path, controller.signal).then((data) => {
         if (controller.signal.aborted) return;

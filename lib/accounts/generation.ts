@@ -1,5 +1,6 @@
 import "server-only";
 import { json, coreMode } from "@/lib/core";
+import { noteReservedJob } from "@/lib/spend/ledger";
 import type { SpendOperation } from "@/lib/spend/catalog";
 import { runWithSpend, spendFrame, type SpendFrame } from "@/lib/spend/context";
 import {
@@ -29,6 +30,7 @@ export type GenerationTicket = {
   entryId: string;
   requestId: string;
   bodyHash: string;
+  operation: SpendOperation;
   limits: SpendLimits;
   priceMinor: number;
   release: () => void;
@@ -174,6 +176,7 @@ export async function beginGeneration(req: Request, operation: SpendOperation, h
     entryId: entry.id,
     requestId,
     bodyHash: hash,
+    operation,
     limits: limits.limits,
     priceMinor: price.minor,
     release,
@@ -234,6 +237,17 @@ export async function finishGeneration(ticket: GenerationTicket, response: Respo
       } catch {
         // A failed record leaves the id unbound, so a later read is 404. The provider response still settles.
       }
+    }
+    const queued = ticket.operation === "character" && status === 202 && (() => {
+      try { return (JSON.parse(text) as { status?: unknown }).status === "queued"; } catch { return false; }
+    })();
+    if (queued) {
+      // The build is still running. The poll settles this reservation.
+      await noteReservedJob(ticket.entryId, typeof usage.jobRef === "string" ? usage.jobRef : null);
+      await remember(ticket.user.id, ticket.key, status, "accepted", ticket.bodyHash);
+      const headers = new Headers(response.headers);
+      headers.delete("x-animind-spend");
+      return new Response(text, { status, headers });
     }
     const waive = response.headers.get("x-animind-spend") === "waive";
     const over = usageOverCap(usage, ticket.limits);

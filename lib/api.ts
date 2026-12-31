@@ -34,8 +34,26 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
   return data as T;
 }
 
-export const createCharacter = (body: CreateCharacterRequest, signal?: AbortSignal) =>
-  call<Character>("/api/characters", { method: "POST", body: JSON.stringify(body), signal });
+export async function createCharacter(body: CreateCharacterRequest, signal?: AbortSignal): Promise<Character> {
+  const started = await call<Character | { id: string; status: string }>("/api/characters", { method: "POST", body: JSON.stringify(body), signal });
+  if (started.status !== "queued" || !started.id) return started as Character;
+  const deadline = AbortSignal.timeout(15 * 60_000);
+  const pollSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
+  for (;;) {
+    if (signal?.aborted) throw new ApiError(0, "cancelled", "cancelled");
+    let job: { id?: string; status?: string; result?: Character; code?: string; error?: string };
+    try {
+      job = await call(`/api/character-jobs/${encodeURIComponent(started.id)}`, { signal: pollSignal, cache: "no-store" });
+    } catch (error) {
+      if (deadline.aborted) throw new ApiError(504, "timeout", "");
+      throw error;
+    }
+    if (job.status === "failed") throw new ApiError(502, job.code || "character_failed", job.error ?? "");
+    if (job.status === "done" && job.result?.id) return job.result;
+    if (job.status !== "queued" && job.status !== "running") throw new ApiError(502, "invalid_job", "");
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
+}
 
 export const createPreview = (body: CharacterPreviewRequest) =>
   call<CharacterPreview>("/api/preview", { method: "POST", body: JSON.stringify(body) });
