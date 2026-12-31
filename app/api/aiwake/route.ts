@@ -1,44 +1,41 @@
-import { generationSwitch, userMayGenerate } from "@/lib/accounts/generation-policy";
+import { guardedGeneration } from "@/lib/accounts/generation";
 import { isUser, requireUser } from "@/lib/accounts/http";
 import { rememberOwned } from "@/lib/accounts/owned";
 import { readAiwakeRequest } from "@/lib/aiwake";
 import { mockCreateAiwakeJob } from "@/lib/aiwake-jobs";
-import { coreMode, coreOff, coreUserHeader, json, proxyJson } from "@/lib/core";
+import { aiwakeMockAllowed } from "@/lib/aiwake-mode";
+import { coreConfigured, coreOff, coreUserHeader, json, proxyJson } from "@/lib/core";
 
 export const maxDuration = 30;
 
 /**
- * Start one Aiwake job. Admin and super_admin only.
- * A core that still answers 404 falls back to the site mock.
- * The mock never calls a paid provider.
+ * Start one Aiwake job. Admin and super_admin only, through the site spend guard.
+ * A core 404 or any other core error stays an error. The sample job runs only
+ * when the development or preview mock flag is on.
  */
 export async function POST(req: Request) {
+  return guardedGeneration(req, "aiwake", () => perform(req));
+}
+
+async function perform(req: Request) {
   const actor = await requireUser();
   if (!isUser(actor)) return actor;
-  if (!userMayGenerate(actor)) return json({ error: "Esta conta ainda não pode gerar", code: "unapproved" }, 403);
-  const switched = generationSwitch();
-  if (switched.state !== "on") {
-    return json({ error: "Geração desligada", code: switched.code }, switched.code === "unavailable" ? 503 : 403);
-  }
   const body = await req.json().catch(() => null);
   const parsed = readAiwakeRequest(body);
   if ("error" in parsed) return json({ error: parsed.error, code: parsed.code }, 400);
 
-  const mode = coreMode();
-  if (mode === "off") return coreOff();
-  if (mode === "core") {
-    const proxied = await proxyJson("/aiwake/jobs", {
-      method: "POST",
-      headers: coreUserHeader(actor.id),
-      body: JSON.stringify(parsed.request),
-    });
-    if (proxied.status !== 404 && proxied.status !== 405) {
-      if (proxied.ok) await rememberOwned(actor.id, await proxied.clone().text());
-      return proxied;
-    }
+  if (aiwakeMockAllowed()) {
+    const job = await mockCreateAiwakeJob(parsed.request, actor.id);
+    await rememberOwned(actor.id, JSON.stringify(job));
+    return json(job, 202);
   }
 
-  const job = await mockCreateAiwakeJob(parsed.request, actor.id);
-  await rememberOwned(actor.id, JSON.stringify(job));
-  return json(job, 202);
+  if (!coreConfigured()) return coreOff();
+  const proxied = await proxyJson("/aiwake/jobs", {
+    method: "POST",
+    headers: coreUserHeader(actor.id),
+    body: JSON.stringify(parsed.request),
+  }, true);
+  if (proxied.ok) await rememberOwned(actor.id, await proxied.clone().text());
+  return proxied;
 }
