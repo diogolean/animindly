@@ -22,7 +22,7 @@ export type CoreMode = "core" | "mock" | "off";
 export const coreMode = (): CoreMode => (productEnv("CORE_MOCK") === "1" ? "mock" : coreUrl() ? "core" : "off");
 
 /** Paths whose result belongs to one account. Health and shared catalogs are not in this list. */
-const OWNER_SCOPED = /^\/(render|plan|characters|character-jobs|preview|scenarios|jobs\/|files\/|personas\/|avatars|debates)/;
+const OWNER_SCOPED = /^\/(render|plan|characters|character-jobs|preview|scenarios|jobs\/|files\/|personas\/|avatars|debates|aiwake)/;
 
 export function coreUserHeader(userId: string | null | undefined): { "x-animind-user"?: string } {
   const id = opaqueUserId(userId);
