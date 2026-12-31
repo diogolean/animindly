@@ -89,12 +89,18 @@ function convertOne(files: PackFile[], options: { name: string; profileOnly?: bo
   const persona = source.get("persona.txt");
   if (persona) out.push({ path: "persona.txt", bytes: persona.bytes });
   const character = parseJson(source.get("character.json"));
+  const matrixFile = source.get("matrix.json");
+  const matrix = parseJson(matrixFile);
+  const id = typeof character?.id === "string" && character.id ? character.id : undefined;
   const puppet = {
-    name: options.name,
+    ...(id ? { id } : {}),
+    name: typeof character?.name === "string" && character.name ? character.name : options.name,
     views,
     emotionSheet: emotion ? "emotion-sheet.png" : undefined,
     ...(character?.qa ? { qa: character.qa } : {}),
+    ...(matrix ? { matrix } : {}),
   };
+  if (matrixFile) out.push({ path: "matrix.json", bytes: matrixFile.bytes });
   out.unshift({ path: "puppet.json", bytes: Buffer.from(JSON.stringify(puppet, null, 2)) });
   return out;
 }
@@ -165,8 +171,14 @@ export function normalizeImportFiles(files: PackFile[]): PackFile[] {
   }
   if (hasFactoryViews(files)) {
     const puppet = parseJson(files.find((file) => file.path === "puppet.json"));
-    const id = typeof puppet?.character_id === "string" ? puppet.character_id : "Personagem";
-    return convertOne(files, { name: id.replaceAll("_", " "), profileOnly: id.includes("profile") });
+    const character = parseJson(files.find((file) => file.path === "character.json"));
+    const id = typeof character?.id === "string" && character.id
+      ? character.id
+      : typeof puppet?.character_id === "string"
+        ? puppet.character_id
+        : "Personagem";
+    const name = typeof character?.name === "string" && character.name ? character.name : id.replaceAll("_", " ");
+    return convertOne(files, { name, profileOnly: id.includes("profile") });
   }
   return files;
 }

@@ -94,6 +94,26 @@ describe("factory pack import", () => {
     assert.equal(converted.some((file) => file.path === "views/three-quarter-right.png"), false);
   });
 
+  it("keeps a matrix record and the character id when a CORE pack is imported", () => {
+    const files = factoryFiles("", 40).filter((file) => file.path !== "puppet.json");
+    files.push({ path: "character.json", bytes: Buffer.from(JSON.stringify({ id: "deepseek_cyborg_v3", name: "deepseek_cyborg_v3" })) });
+    files.push({
+      path: "matrix.json",
+      bytes: Buffer.from(JSON.stringify({ schema: "animind.matrix.v1", version: 1, name: "deepseek_cyborg_v3", eyesTrack: false, ready: true, failedGates: [], views: { front: { eyeLine: 10, chin: 20, face: 10, mouth: [5, 15], eyes: [] } } })),
+    });
+    const converted = normalizeImportFiles(files);
+    const puppet = JSON.parse(converted.find((file) => file.path === "puppet.json")!.bytes.toString("utf8")) as {
+      id: string;
+      name: string;
+      matrix: { schema: string; ready: boolean };
+    };
+    assert.equal(puppet.id, "deepseek_cyborg_v3");
+    assert.equal(puppet.name, "deepseek_cyborg_v3");
+    assert.equal(puppet.matrix.schema, "animind.matrix.v1");
+    assert.equal(puppet.matrix.ready, true);
+    assert.equal(converted.some((file) => file.path === "matrix.json"), true);
+  });
+
   it("leaves an app puppet pack unchanged", () => {
     const files = [{ path: "puppet.json", bytes: Buffer.from(JSON.stringify({ name: "Einstein realista", views: { front: { layers: [{ name: "head" }] } } })) }];
     assert.equal(normalizeImportFiles(files), files);
