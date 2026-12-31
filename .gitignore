@@ -80,6 +80,8 @@ web_modules/
 /private/characters/shared-scenery/
 /private/characters/isaac-newton/
 /public/rig-preview/
+# Imported Aiwake packs used by the preview panel. Never commit the art.
+/private/imported-puppets/
 
 # parcel-bundler cache (https://parceljs.org/)
 .cache
