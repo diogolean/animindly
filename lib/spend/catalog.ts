@@ -17,7 +17,8 @@ export type SpendOperation =
   | "voice"
   | "tone"
   | "health"
-  | "avatar";
+  | "avatar"
+  | "aiwake";
 
 export type SpendClass = "generation" | "read";
 
@@ -38,6 +39,8 @@ export const SPEND_PATHS: readonly SpendPath[] = [
   { method: "POST", path: "/api/render", operation: "render", class: "generation", denial: "http-deny", guard: "beginGeneration", meter: "reservation", test: "render denial and a blocked retry make zero extra provider calls" },
   { method: "POST", path: "/api/preview", operation: "preview", class: "generation", denial: "http-deny", guard: "beginGeneration", meter: "reservation", test: "preview route is guarded" },
   { method: "POST", path: "/api/characters", operation: "character", class: "generation", denial: "http-deny", guard: "beginGeneration", meter: "reservation", test: "character route is guarded" },
+  { method: "POST", path: "/api/aiwake", operation: "aiwake", class: "generation", denial: "http-deny", guard: "beginGeneration", meter: "reservation", test: "aiwake route is guarded" },
+  { method: "GET", path: "/api/aiwake-jobs/:id", operation: "job", class: "read", denial: "unbilled-read", guard: "guardedRead", meter: "none", test: "aiwake polling does not reserve or retry a generation" },
   { method: "POST", path: "/api/scenarios", operation: "scenario", class: "generation", denial: "http-deny", guard: "beginGeneration", meter: "reservation", test: "scenario route is guarded" },
   { method: "POST", path: "/api/personas/deep", operation: "persona_deep", class: "generation", denial: "http-deny", guard: "beginGeneration", meter: "reservation", test: "persona deep write is guarded" },
   { method: "GET", path: "/api/personas/deep", operation: "persona_deep", class: "generation", denial: "http-deny", guard: "beginGeneration", meter: "reservation", test: "persona deep read can start core work, so it stays priced" },

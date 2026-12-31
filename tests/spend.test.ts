@@ -268,6 +268,8 @@ describe("route coverage", () => {
       "/api/render": "app/api/render/route.ts",
       "/api/preview": "app/api/preview/route.ts",
       "/api/characters": "app/api/characters/route.ts",
+      "/api/aiwake": "app/api/aiwake/route.ts",
+      "/api/aiwake-jobs/:id": "app/api/aiwake-jobs/[id]/route.ts",
       "/api/jobs/:id": "app/api/jobs/[id]/route.ts",
       "/api/files/*": "app/api/files/[...path]/route.ts",
       "/api/scenarios": "app/api/scenarios/route.ts",

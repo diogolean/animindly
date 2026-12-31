@@ -5,6 +5,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { mockAiwakeScript, readAiwakeRequest } from "../lib/aiwake";
+import { aiwakeMockAllowed } from "../lib/aiwake-mode";
+import {
+  AIWAKE_POLL_LIMIT_MS,
+  AIWAKE_POLL_MAX_MS,
+  nextAiwakePollDelay,
+  pollAiwakeJob,
+} from "../lib/aiwake-poll";
 
 const load = createRequire(import.meta.url);
 function stub(id: string, exports: object) {
@@ -30,17 +37,44 @@ const { GET } = load("../app/api/aiwake-jobs/[id]/route") as typeof import("../a
 
 const dirs: string[] = [];
 
+function spendEnv() {
+  process.env.ANIMINDLY_GENERATION = "1";
+  process.env.ANIMINDLY_GENERATION_CONCURRENCY = "1";
+  process.env.ANIMINDLY_SPEND_BUDGET_CENTS = "100";
+  process.env.ANIMINDLY_SPEND_USER_CENTS = "100";
+  process.env.ANIMINDLY_SPEND_TIMEOUT_MS = "5000";
+  process.env.ANIMINDLY_SPEND_MAX_RETRIES = "0";
+  process.env.ANIMINDLY_SPEND_RATE_PER_MIN = "100";
+  process.env.ANIMINDLY_SPEND_MAX_INPUT_TOKENS = "1000";
+  process.env.ANIMINDLY_SPEND_MAX_OUTPUT_TOKENS = "1000";
+  process.env.ANIMINDLY_SPEND_MAX_TOTAL_TOKENS = "2000";
+  process.env.ANIMINDLY_SPEND_MAX_IMAGES = "1";
+  process.env.ANIMINDLY_SPEND_MAX_AUDIO_SEC = "60";
+  process.env.ANIMINDLY_SPEND_MAX_VIDEO_SEC = "60";
+  process.env.ANIMINDLY_PRICE_TABLE_JSON = JSON.stringify({
+    version: "test",
+    source: "fixture",
+    sourceDate: "2026-12-30",
+    entries: [
+      { operation: "aiwake", provider: "mock", model: "mock", currency: "USD", minor: 1, unit: "call", source: "fixture", sourceDate: "2026-12-30" },
+      { operation: "aiwake", provider: "core", model: "unspecified", currency: "USD", minor: 1, unit: "call", source: "fixture", sourceDate: "2026-12-30" },
+    ],
+  });
+}
+
 function setup() {
   const dir = mkdtempSync(path.join(tmpdir(), "aiwake-"));
   dirs.push(dir);
   delete process.env.DATABASE_URL;
   delete process.env.POSTGRES_URL;
   delete process.env.VERCEL;
+  delete process.env.VERCEL_ENV;
+  delete process.env.ANIMINDLY_AIWAKE_MOCK;
   process.env.ANIMINDLY_DATA_DIR = dir;
   process.env.ANIMINDLY_SKIP_ENV_FILE = "1";
   process.env.ANIMINDLY_CORE_MOCK = "1";
   process.env.ANIMINDLY_CORE_URL = "";
-  process.env.ANIMINDLY_GENERATION = "1";
+  spendEnv();
   actor = { id: "usr_admin", role: "admin", generationEnabled: true };
 }
 
@@ -143,5 +177,96 @@ describe("aiwake jobs", () => {
       params: Promise.resolve({ id: job.id }),
     });
     assert.equal(polled.status, 404);
+  });
+
+  it("keeps the mock off in production and shows a core 404", async () => {
+    setup();
+    process.env.VERCEL_ENV = "production";
+    process.env.ANIMINDLY_CORE_MOCK = "1";
+    process.env.ANIMINDLY_CORE_URL = "https://core.invalid";
+    process.env.ANIMINDLY_CORE_KEY = "core-test-key";
+    assert.equal(aiwakeMockAllowed(), false);
+    const original = globalThis.fetch;
+    globalThis.fetch = (async () => new Response(JSON.stringify({ detail: "not found" }), { status: 404 })) as typeof fetch;
+    try {
+      const created = await POST(new Request("https://web.invalid/api/aiwake", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(cast),
+      }));
+      assert.equal(created.status, 404);
+      const body = await created.json() as { id?: string; code?: string; status?: string };
+      assert.equal(body.id, undefined);
+      assert.equal(body.status, undefined);
+      assert.equal(typeof body.code, "string");
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});
+
+describe("aiwake polling", () => {
+  it("backs off from 1s to 5s, stops at 6 minutes, and retries a network error", async () => {
+    assert.equal(nextAiwakePollDelay(0), 1000);
+    assert.equal(nextAiwakePollDelay(1), 2000);
+    assert.equal(nextAiwakePollDelay(2), 3000);
+    assert.equal(nextAiwakePollDelay(3), 4000);
+    assert.equal(nextAiwakePollDelay(4), 5000);
+    assert.equal(nextAiwakePollDelay(9), AIWAKE_POLL_MAX_MS);
+    assert.equal(AIWAKE_POLL_LIMIT_MS, 6 * 60 * 1000);
+
+    let clock = 0;
+    const waits: number[] = [];
+    let calls = 0;
+    const timed = await pollAiwakeJob("ajob_wait", {
+      now: () => clock,
+      sleep: async (ms) => {
+        waits.push(ms);
+        clock += ms;
+      },
+      fetchJob: async () => {
+        calls += 1;
+        return Response.json({ id: "ajob_wait", status: "running", progress: 0.2 });
+      },
+    });
+    assert.equal(timed.ok, false);
+    assert.equal(timed.ok ? "" : timed.code, "timeout");
+    assert.deepEqual(waits.slice(0, 5), [1000, 2000, 3000, 4000, 5000]);
+    assert.equal(clock >= AIWAKE_POLL_LIMIT_MS, true);
+    assert.equal(calls > 1, true);
+
+    clock = 0;
+    let networkCalls = 0;
+    const recovered = await pollAiwakeJob("ajob_net", {
+      now: () => clock,
+      sleep: async (ms) => {
+        clock += ms;
+      },
+      fetchJob: async () => {
+        networkCalls += 1;
+        if (networkCalls === 1) throw new Error("network down");
+        return Response.json({
+          id: "ajob_net",
+          status: "done",
+          progress: 1,
+          result: { writer: "deepseek", live: true, script: [] },
+        });
+      },
+    });
+    assert.equal(recovered.ok, true);
+    assert.equal(networkCalls, 2);
+
+    clock = 0;
+    const lost = await pollAiwakeJob("ajob_lost", {
+      now: () => clock,
+      sleep: async (ms) => {
+        clock += ms;
+      },
+      fetchJob: async () => {
+        throw new Error("network down");
+      },
+    });
+    assert.equal(lost.ok, false);
+    assert.equal(lost.ok ? "" : lost.code, "network");
   });
 });
