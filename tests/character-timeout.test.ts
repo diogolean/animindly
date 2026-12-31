@@ -72,6 +72,7 @@ it("returns a character job immediately and keeps the reservation until the poll
       return GET(new Request(`https://web.invalid${url}`), { params: Promise.resolve({ id: "cjob_luna" }) });
     }
     if (url === "/api/scenarios") return Response.json({ scenario: "studio" });
+    if (url === "/api/library") return Response.json({ characters: [] });
     if (url === "/api/render") return Response.json({
       id: "mock_job", status: "done", result: { characters: [character], script: [] },
     });
