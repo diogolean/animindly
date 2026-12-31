@@ -151,10 +151,10 @@ export function AiwakeStudio() {
                         data-character={character.id}
                         aria-pressed={selected}
                         onClick={() => toggle({ id: character.id, name: character.name, kind: "library" })}
-                        className={`flex w-full flex-col overflow-hidden rounded-[1.25rem] border bg-black text-left ${selected ? "border-white/50" : "border-white/10"}`}
+                        className={`flex w-full min-w-0 flex-col overflow-hidden rounded-[1.25rem] border bg-black text-left ${selected ? "border-white/50" : "border-white/10"}`}
                       >
-                        <span className="flex aspect-[4/5] items-center justify-center bg-black">
-                          {src ? <img src={src} alt="" className="max-h-full max-w-full object-contain" /> : null}
+                        <span className="flex aspect-[4/5] items-center justify-center overflow-hidden bg-black">
+                          {src ? <img src={src} alt="" className="h-full w-full object-contain" /> : null}
                         </span>
                         <span className="truncate px-3 py-2 text-sm">{character.name}</span>
                       </button>
@@ -176,10 +176,10 @@ export function AiwakeStudio() {
                       data-portrait={portrait.id}
                       aria-pressed={selected}
                       onClick={() => toggle({ id: portrait.id, name: portrait.name, kind: "catalog" })}
-                      className={`flex w-full flex-col overflow-hidden rounded-[1.25rem] border bg-black text-left ${selected ? "border-white/50" : "border-white/10"}`}
+                      className={`flex w-full min-w-0 flex-col overflow-hidden rounded-[1.25rem] border bg-black text-left ${selected ? "border-white/50" : "border-white/10"}`}
                     >
-                      <span className="flex aspect-[4/5] items-center justify-center bg-black">
-                        <img src={portraitImageUrl(portrait.id)} alt="" className="max-h-full max-w-full object-contain" />
+                      <span className="flex aspect-[4/5] items-center justify-center overflow-hidden bg-black">
+                        <img src={portraitImageUrl(portrait.id)} alt="" className="h-full w-full object-contain" />
                       </span>
                       <span className="truncate px-3 py-2 text-sm">{portrait.name}</span>
                     </button>
