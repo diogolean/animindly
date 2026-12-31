@@ -4,7 +4,7 @@ import { puppetCharacterViews } from "@/lib/accounts/rig";
 import { charactersFor } from "@/lib/accounts/store";
 import type { LibraryCharacter, PublicUser } from "@/lib/accounts/types";
 import type { CharacterView } from "@/lib/contract";
-import { RIG_VIEWS, type RigLayer, type RigView, type RigViewId, type StandardRigPayload } from "@/lib/matrix-v1";
+import { isMatrixId, readMatrixRecord, RIG_VIEWS, type RigLayer, type RigView, type RigViewId, type StandardRigPayload } from "@/lib/matrix-v1";
 
 const LIBRARY_ALIAS: Record<string, string[]> = {
   albert_einstein: ["albert_einstein", "einstein_realista", "albert_einstein_realista"],
@@ -27,6 +27,75 @@ function matches(character: LibraryCharacter, id: string, puppetId: string | nul
   if (name === id) return true;
   if ((LIBRARY_ALIAS[id] ?? []).includes(name)) return true;
   return id === "einstein_charge" && name.includes("einstein") && /charge|caricatura/.test(name);
+}
+
+function puppetIdOf(puppet: unknown): string | null {
+  if (!puppet || typeof puppet !== "object") return null;
+  const record = puppet as { id?: unknown; matrix?: unknown };
+  if (typeof record.id === "string" && isMatrixId(record.id)) return record.id;
+  if (record.matrix && typeof record.matrix === "object" && typeof (record.matrix as { id?: unknown }).id === "string") {
+    const id = (record.matrix as { id: string }).id;
+    if (isMatrixId(id)) return id;
+  }
+  return null;
+}
+
+function viewsFromPuppet(puppet: unknown): Record<RigViewId, RigView | null> {
+  const found = puppetCharacterViews(puppet);
+  const mapped: Record<RigViewId, CharacterView | null> = {
+    front: found.front,
+    three_quarter_left: found.left,
+    three_quarter_right: found.right,
+    profile: found.profile,
+  };
+  const views = { front: null, three_quarter_left: null, three_quarter_right: null, profile: null } as Record<RigViewId, RigView | null>;
+  for (const view of RIG_VIEWS) views[view] = asRigView(mapped[view]);
+  return views;
+}
+
+function rigFromLibrary(character: LibraryCharacter, puppet: unknown, id: string): StandardRigPayload | null {
+  const matrix = puppet && typeof puppet === "object" ? readMatrixRecord((puppet as { matrix?: unknown }).matrix) : null;
+  if (!matrix) return null;
+  const views = viewsFromPuppet(puppet);
+  if (!RIG_VIEWS.some((view) => views[view])) return null;
+  return {
+    id,
+    name: matrix.name || character.name,
+    source: "library",
+    art: "pack",
+    matrix,
+    views,
+  };
+}
+
+/** Matrix packs stored in the signed-in library, including robots that are not on this host. */
+export async function libraryStandardRigs(actor: PublicUser): Promise<StandardRigPayload[]> {
+  const characters = await charactersFor(actor);
+  const rigs: StandardRigPayload[] = [];
+  const seen = new Set<string>();
+  for (const character of characters) {
+    const puppet = await puppetOf(character);
+    const id = puppetIdOf(puppet) ?? slug(character.name);
+    if (!isMatrixId(id) || seen.has(id)) continue;
+    const rig = rigFromLibrary(character, puppet, id);
+    if (!rig) continue;
+    seen.add(id);
+    rigs.push(rig);
+  }
+  return rigs;
+}
+
+export async function libraryStandardRig(id: string, actor: PublicUser): Promise<StandardRigPayload | null> {
+  if (!isMatrixId(id)) return null;
+  const characters = await charactersFor(actor);
+  for (const character of characters) {
+    const puppet = await puppetOf(character);
+    const puppetId = puppetIdOf(puppet);
+    if (!matches(character, id, puppetId) && puppetId !== id) continue;
+    const rig = rigFromLibrary(character, puppet, id);
+    if (rig) return rig;
+  }
+  return null;
 }
 
 function asRigLayer(layer: CharacterView["layers"][number]): RigLayer {
