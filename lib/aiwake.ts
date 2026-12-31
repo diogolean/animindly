@@ -40,9 +40,9 @@ export interface AiwakeJobResult {
 }
 
 export interface AiwakeJobCost {
-  reservedCents: number | null;
-  spentCents: number | null;
+  costCents: number | null;
   currency: string | null;
+  source?: "reported" | "estimated" | null;
 }
 
 export interface AiwakeJob {

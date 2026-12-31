@@ -92,7 +92,7 @@ export function AiwakeStudio() {
       });
       const body = (await response.json().catch(() => ({}))) as AiwakeJob & { code?: string };
       if (!response.ok || !body.id) {
-        setErrorCode(body.code || "request_failed");
+        setErrorCode(body.code === "price_unavailable" ? "aiwake_price_unconfigured" : (body.code || "request_failed"));
         setBusy(false);
         return;
       }
@@ -252,9 +252,9 @@ export function AiwakeStudio() {
               {t("aiwakeWriter")}: {job.result.writer}
             </p>
           ) : null}
-          {job.cost && (job.cost.reservedCents !== null || job.cost.spentCents !== null) ? (
+          {job.cost && job.cost.costCents !== null ? (
             <p data-testid="aiwake-cost" className="mt-2 text-xs text-muted-foreground">
-              {t("aiwakeCost")}: {job.cost.reservedCents ?? "—"} / {job.cost.spentCents ?? "—"}
+              {t("aiwakeCost")}: {job.cost.costCents}
               {job.cost.currency ? ` ${job.cost.currency}` : ""}
             </p>
           ) : null}
